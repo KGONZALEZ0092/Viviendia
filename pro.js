@@ -853,6 +853,7 @@
       comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, startTrial, trialAvailable, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
     window.__vvProPart2?.(P);
     window.__vvProPart3?.(P);
+    window.__vvProPart4?.(P);
   }
 
   // La parte 2 (oficina, prospección, plan) se registra abajo y se ejecuta en boot()
@@ -1602,6 +1603,8 @@
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="prospect">Abrir en el mapa</button></div></div>
         <div class="of-item"><div class="of-item-title">📤 Fichas compartidas</div><div class="of-item-meta">Los enlaces que has enviado por WhatsApp y cuántas veces se ha abierto cada uno.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="shares">Ver mis fichas</button></div></div>
+        <div class="of-item"><div class="of-item-title">📦 Exportar e importar anuncios</div><div class="of-item-meta">XML Kyero, CSV o texto para publicar en otros portales, e importación de tu cartera desde XML o CSV.</div>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="export">Exportar</button><button type="button" class="pro-btn sm ghost" data-t="import">Importar</button></div></div>
         <div class="of-item"><div class="of-item-title">🧮 Calculadoras</div><div class="of-item-meta">Gastos de compraventa por comunidad, cuota de hipoteca y rentabilidad.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="calc">Abrir</button></div></div>
       </div>`;
@@ -1609,6 +1612,7 @@
         if (b.dataset.t === "report") { closeModal(); window.VVPro.openReport(); }
         else if (b.dataset.t === "prospect") { closeModal(); openProspect(); }
         else if (b.dataset.t === "shares") window.VVPro.openSharedList();
+        else if (b.dataset.t === "export" || b.dataset.t === "import") window.VVPro.openExport({ tab: b.dataset.t === "import" ? "imp" : "exp" });
         else window.VVPro.openCalculators();
       }));
     }
@@ -2360,5 +2364,259 @@
 
     document.getElementById("btnProShare")?.addEventListener("click", () => openShare());
     Object.assign(window.VVPro, { openShare, openSharedList, openPoster, qrSvg, _p3: { snapshot, encodeHash, listShares } });
+  };
+
+  // ===================================================================
+  // Parte 4: exportar anuncios (XML Kyero v3, CSV, texto) e importar la cartera desde XML/CSV
+  // ===================================================================
+  window.__vvProPart4 = function (P) {
+    const { VV, $, $$, LS, openModal, closeModal, head, Store, requirePro } = P;
+    const { esc, fmtInt, showToast } = VV;
+
+    const TYPE_KYERO = { "Piso": "apartment", "Ático": "penthouse", "Casa o chalet": "villa", "Local o nave": "commercial", "Terreno": "land" };
+    const KYERO_TYPE = { apartment: "Piso", flat: "Piso", duplex: "Piso", studio: "Piso", penthouse: "Ático", villa: "Casa o chalet", house: "Casa o chalet",
+      "town house": "Casa o chalet", townhouse: "Casa o chalet", bungalow: "Casa o chalet", finca: "Casa o chalet", country_house: "Casa o chalet",
+      commercial: "Local o nave", "commercial property": "Local o nave", plot: "Terreno", land: "Terreno" };
+    const xmlEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
+    const photoUrl = (p) => (typeof p === "string" ? p : p?.url || "");
+    const listingUrl = (it) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?anuncio=${encodeURIComponent(it.id)}`;
+    const isDemo = (it) => String(it.id || "").startsWith("viv-");
+
+    // Anuncios propios del portal (con sesión: los del usuario; sin Supabase: los creados en este navegador)
+    function ownListings(includeDemo) {
+      const all = VV.getAllListings();
+      return all.filter((it) => (includeDemo && isDemo(it)) || (!isDemo(it) && (VV.sb ? VV.user && it.ownerId === VV.user.id : true)));
+    }
+
+    function kyeroXml(list) {
+      const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const prop = (it) => {
+        const extras = (it.extras || []).map((e) => String(e).toLowerCase());
+        const imgs = (it.photos || []).map(photoUrl).filter((u) => /^https?:\/\//.test(u)).slice(0, 50);
+        return `  <property>
+    <id>${xmlEsc(it.id)}</id>
+    <date>${now}</date>
+    <ref>${xmlEsc(it.ref || it.id)}</ref>
+    <price>${Math.round(it.price || 0)}</price>
+    <currency>EUR</currency>
+    <price_freq>${it.op === "alquilar" ? "month" : "sale"}</price_freq>
+    <new_build>0</new_build>
+    <type>${xmlEsc(TYPE_KYERO[it.type] || "apartment")}</type>
+    <town>${xmlEsc(it.city || "")}</town>
+    <province>${xmlEsc(it.province || "")}</province>
+    <country>Spain</country>
+    <location>
+      <latitude>${Number(it.lat || 0).toFixed(5)}</latitude>
+      <longitude>${Number(it.lng || 0).toFixed(5)}</longitude>
+    </location>
+    <location_detail>${xmlEsc(it.zone || "")}</location_detail>
+    <beds>${Number(it.rooms) || 0}</beds>
+    <baths>${Number(it.baths) || 0}</baths>
+    <pool>${extras.some((e) => e.includes("piscina")) ? 1 : 0}</pool>
+    <surface_area>
+      <built>${Math.round(it.area || 0)}</built>
+    </surface_area>
+    <url>
+      <es>${xmlEsc(listingUrl(it))}</es>
+    </url>
+    <title>
+      <es>${xmlEsc(it.title || "")}</es>
+    </title>
+    <desc>
+      <es>${xmlEsc(it.desc || "")}</es>
+    </desc>
+    <features>
+${(it.extras || []).map((e) => `      <feature>${xmlEsc(e)}</feature>`).join("\n")}
+    </features>
+    <images>
+${imgs.map((u, i) => `      <image id="${i + 1}">\n        <url>${xmlEsc(u)}</url>\n      </image>`).join("\n")}
+    </images>
+  </property>`;
+      };
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<root>\n  <kyero>\n    <feed_version>3</feed_version>\n  </kyero>\n${list.map(prop).join("\n")}\n</root>\n`;
+    }
+
+    const CSV_COLS = [["referencia", (it) => it.ref || it.id], ["operacion", (it) => (it.op === "alquilar" ? "alquiler" : "venta")], ["tipo", (it) => it.type],
+      ["titulo", (it) => it.title], ["precio", (it) => Math.round(it.price || 0)], ["superficie_m2", (it) => Math.round(it.area || 0)],
+      ["habitaciones", (it) => it.rooms ?? ""], ["banos", (it) => it.baths ?? ""], ["direccion", (it) => it.zone || ""], ["municipio", (it) => it.city || ""],
+      ["provincia", (it) => it.province || ""], ["lat", (it) => it.lat ?? ""], ["lng", (it) => it.lng ?? ""], ["referencia_catastral", (it) => it.rc || ""],
+      ["extras", (it) => (it.extras || []).join("|")], ["descripcion", (it) => it.desc || ""], ["fotos", (it) => (it.photos || []).map(photoUrl).filter(Boolean).join("|")],
+      ["enlace", (it) => listingUrl(it)]];
+    const csvCell = (v) => { const s = String(v ?? ""); return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const toCsv = (list) => "\uFEFF" + [CSV_COLS.map((c) => c[0]).join(";"), ...list.map((it) => CSV_COLS.map((c) => csvCell(c[1](it))).join(";"))].join("\r\n");
+
+    function plainText(it) {
+      const L = [];
+      L.push(it.title || "");
+      L.push(`${it.op === "alquilar" ? "Alquiler" : "Venta"} · ${it.type || ""} · ${it.city || ""}${it.province ? ` (${it.province})` : ""}`);
+      L.push(`Precio: ${fmtInt(Math.round(it.price || 0))} €${it.op === "alquilar" ? "/mes" : ""}`);
+      L.push(`Superficie: ${fmtInt(Math.round(it.area || 0))} m² · ${Number(it.rooms) || 0} habitaciones · ${Number(it.baths) || 0} baños`);
+      if (it.extras?.length) L.push(`Extras: ${it.extras.join(", ")}`);
+      if (it.zone) L.push(`Zona: ${it.zone}`);
+      L.push("", it.desc || "", "", `Más información y fotos: ${listingUrl(it)}`);
+      return L.join("\n");
+    }
+
+    function download(name, text, type) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type }));
+      a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+    const stamp = () => new Date().toISOString().slice(0, 10);
+
+    // ---------- Importación ----------
+    const num = (v) => { if (v == null || v === "") return null; let s = String(v).replace(/[€\s]/g, ""); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/[.,](?=\d{3}\b)/g, ""); const n = parseFloat(s); return Number.isFinite(n) ? n : null; };
+    const RC_RE = /^[0-9A-Z]{14}([0-9A-Z]{6})?$/;
+
+    function parseKyero(text) {
+      const doc = new DOMParser().parseFromString(text, "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error("El archivo XML no es válido");
+      const props = [...doc.getElementsByTagName("property")];
+      if (!props.length) throw new Error("No se han encontrado inmuebles (<property>) en el XML");
+      const t = (el, sel) => el.querySelector(sel)?.textContent?.trim() || "";
+      const lang = (el, tag) => { const n = el.querySelector(tag); if (!n) return ""; return t(n, "es") || t(n, "en") || [...n.children].map((c) => c.textContent.trim()).find(Boolean) || n.textContent.trim(); };
+      return props.map((p) => ({
+        ref: t(p, "ref") || t(p, "id"), op: /month|week/i.test(t(p, "price_freq")) ? "alquilar" : "comprar",
+        type: KYERO_TYPE[t(p, "type").toLowerCase()] || t(p, "type"), title: lang(p, "title"), price: num(t(p, "price")),
+        area: num(t(p, "surface_area built")), rooms: num(t(p, "beds")), baths: num(t(p, "baths")),
+        city: t(p, "town"), province: t(p, "province"), zone: t(p, "location_detail"),
+        lat: num(t(p, "location latitude")), lng: num(t(p, "location longitude")), desc: lang(p, "desc"), rc: ""
+      }));
+    }
+
+    function parseCsv(text) {
+      text = text.replace(/^\uFEFF/, "");
+      const first = text.split(/\r?\n/)[0] || "";
+      const sep = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ";" : ",";
+      const rows = []; let row = [], cell = "", q = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+        else if (c === '"') q = true;
+        else if (c === sep) { row.push(cell); cell = ""; }
+        else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+        else cell += c;
+      }
+      if (cell || row.length) { row.push(cell); rows.push(row); }
+      const hdr = (rows.shift() || []).map((h) => P.norm(h).replace(/[^a-z0-9]/g, ""));
+      const pick = (r, ...names) => { for (const n of names) { const i = hdr.indexOf(n); if (i >= 0 && r[i] != null && String(r[i]).trim() !== "") return String(r[i]).trim(); } return ""; };
+      const out = rows.filter((r) => r.some((c) => String(c).trim())).map((r) => ({
+        ref: pick(r, "referencia", "ref", "id", "codigo"),
+        op: /alquil|rent|month/i.test(pick(r, "operacion", "op", "tipooperacion", "pricefreq")) ? "alquilar" : "comprar",
+        type: pick(r, "tipo", "type", "tipoinmueble"), title: pick(r, "titulo", "title", "nombre"),
+        price: num(pick(r, "precio", "price", "importe")), area: num(pick(r, "superficiem2", "superficie", "m2", "metros", "area", "built")),
+        rooms: num(pick(r, "habitaciones", "rooms", "dormitorios", "beds")), baths: num(pick(r, "banos", "baths", "aseos")),
+        zone: pick(r, "direccion", "address", "domicilio", "zona"), city: pick(r, "municipio", "poblacion", "town", "city", "localidad"),
+        province: pick(r, "provincia", "province"), lat: num(pick(r, "lat", "latitud", "latitude")), lng: num(pick(r, "lng", "lon", "longitud", "longitude")),
+        rc: pick(r, "referenciacatastral", "refcatastral", "rc", "catastro").toUpperCase().replace(/\s/g, ""), desc: pick(r, "descripcion", "description", "desc")
+      }));
+      if (!out.length) throw new Error("El CSV no tiene filas de datos");
+      if (!out.some((x) => x.price || x.zone || x.title)) throw new Error("No se reconocen las columnas: usa cabeceras como precio, direccion, municipio, superficie, titulo");
+      return out;
+    }
+
+    function toProperty(x) {
+      const notes = [x.title, x.ref ? `Ref. ${x.ref}` : "", [x.type, x.op === "alquilar" ? "alquiler" : "venta", x.rooms ? `${x.rooms} hab.` : "", x.baths ? `${x.baths} baños` : ""].filter(Boolean).join(" · "), x.desc]
+        .filter(Boolean).join("\n").slice(0, 4000);
+      return {
+        rc: RC_RE.test(x.rc || "") ? x.rc : "", address: (x.zone || x.title || "").slice(0, 300), municipio: (x.city || "").slice(0, 120),
+        lat: x.lat != null && Math.abs(x.lat) <= 90 && x.lat !== 0 ? x.lat : null, lng: x.lng != null && Math.abs(x.lng) <= 180 && x.lng !== 0 ? x.lng : null,
+        status: "en_venta", sup: x.area > 0 ? x.area : null, price: x.price > 0 ? x.price : null, owner_name: "", owner_phone: "", notes, docs: {}
+      };
+    }
+
+    // ---------- Modal ----------
+    function openExport(opts = {}) {
+      if (!requirePro("Exportar e importar anuncios")) return;
+      let includeDemo = false;
+      const box = openModal(`${head("📦 Exportar e importar", "Lleva tus anuncios a otros portales o trae tu cartera")}
+        <div class="pro-body">
+          <div class="of-tabs" role="tablist"><button type="button" class="of-tab" data-xt="exp">Exportar</button><button type="button" class="of-tab" data-xt="imp">Importar</button></div>
+          <div data-xpane="exp">
+            <div class="pro-note">Formato <b>XML Kyero v3</b>: lo aceptan muchos portales y programas inmobiliarios para cargar anuncios en bloque. El <b>CSV</b> se abre en Excel. El <b>texto</b> sirve para pegarlo en portales que solo admiten alta manual (idealista, Fotocasa…).</div>
+            <div id="xList" class="of-list" style="margin-top:8px;"></div>
+            <label class="pro-check" style="margin-top:6px;"><input type="checkbox" id="xDemo"/> Incluir anuncios de ejemplo (para probar)</label>
+            <div class="of-item-actions" style="margin-top:10px;flex-wrap:wrap;">
+              <button type="button" class="pro-btn primary" id="xXml">⬇️ XML Kyero</button>
+              <button type="button" class="pro-btn" id="xCsv">⬇️ CSV (Excel)</button>
+              <button type="button" class="pro-btn ghost" id="xTxt">📋 Copiar texto</button>
+            </div>
+          </div>
+          <div data-xpane="imp" hidden>
+            <div class="pro-note">Importa tu cartera desde el <b>feed XML (Kyero)</b> o un <b>CSV/Excel</b> exportado de tu programa o de tu web. Los inmuebles se añaden a <b>Oficina → Cartera</b> en estado «En venta».<br><br>
+              <b>No se pueden importar anuncios copiándolos de idealista, Fotocasa u otros portales</b>: sus condiciones de uso lo prohíben. Si tus anuncios están allí, exporta el feed desde tu programa inmobiliario o pide a cada portal la descarga de tus propios anuncios.</div>
+            <label class="pro-btn" style="display:inline-block;margin-top:10px;cursor:pointer;">📂 Elegir archivo (.xml o .csv)<input type="file" id="xFile" accept=".xml,.csv,.txt,text/xml,text/csv" hidden/></label>
+            <div id="xPreview" style="margin-top:10px;"></div>
+          </div>
+        </div>`);
+      const showTab = (t) => { $$("[data-xt]", box).forEach((b) => b.classList.toggle("active", b.dataset.xt === t)); $$("[data-xpane]", box).forEach((p) => { p.hidden = p.dataset.xpane !== t; }); };
+      $$("[data-xt]", box).forEach((b) => b.addEventListener("click", () => showTab(b.dataset.xt)));
+      showTab(opts.tab || "exp");
+
+      const selected = new Set(opts.ids || []);
+      let current = [];
+      const renderList = () => {
+        current = ownListings(includeDemo);
+        if (!opts.ids) current.forEach((it) => selected.add(it.id));
+        const el = $("#xList", box);
+        if (!current.length) {
+          el.innerHTML = `<div class="of-empty">${VV.sb && !VV.user ? "Inicia sesión para ver tus anuncios." : "Aún no has publicado anuncios en el portal."} Marca «Incluir anuncios de ejemplo» para probar los formatos.</div>`;
+          return;
+        }
+        el.innerHTML = current.map((it) => `<label class="of-item" style="display:flex;gap:10px;align-items:center;cursor:pointer;">
+            <input type="checkbox" data-xid="${esc(it.id)}" ${selected.has(it.id) ? "checked" : ""}/>
+            <span style="flex:1;min-width:0;"><span class="of-item-title">${esc(it.title || it.type || "Anuncio")}${isDemo(it) ? " <small>(ejemplo)</small>" : ""}</span>
+            <span class="of-item-meta">${esc(it.city || "")} · ${esc(fmtInt(Math.round(it.price || 0)))} €${it.op === "alquilar" ? "/mes" : ""} · ${esc(fmtInt(Math.round(it.area || 0)))} m² · ${(it.photos || []).length} fotos</span></span></label>`).join("");
+        $$("[data-xid]", el).forEach((c) => c.addEventListener("change", () => { c.checked ? selected.add(c.dataset.xid) : selected.delete(c.dataset.xid); }));
+      };
+      renderList();
+      $("#xDemo", box).addEventListener("change", (e) => { includeDemo = e.target.checked; renderList(); });
+      const chosen = () => { const l = current.filter((it) => selected.has(it.id)); if (!l.length) showToast("Marca al menos un anuncio"); return l; };
+      $("#xXml", box).addEventListener("click", () => { const l = chosen(); if (l.length) { download(`viviendia-kyero-${stamp()}.xml`, kyeroXml(l), "application/xml"); showToast(`XML con ${l.length} anuncio${l.length > 1 ? "s" : ""} descargado`); } });
+      $("#xCsv", box).addEventListener("click", () => { const l = chosen(); if (l.length) { download(`viviendia-anuncios-${stamp()}.csv`, toCsv(l), "text/csv;charset=utf-8"); showToast("CSV descargado"); } });
+      $("#xTxt", box).addEventListener("click", async () => {
+        const l = chosen(); if (!l.length) return;
+        const txt = l.map(plainText).join("\n\n————————————\n\n");
+        try { await navigator.clipboard.writeText(txt); showToast(`Texto de ${l.length} anuncio${l.length > 1 ? "s" : ""} copiado`); }
+        catch { download(`viviendia-anuncios-${stamp()}.txt`, txt, "text/plain;charset=utf-8"); showToast("Texto descargado"); }
+      });
+
+      // Importar
+      $("#xFile", box).addEventListener("change", async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        const prev = $("#xPreview", box);
+        if (f.size > 15 * 1024 * 1024) { prev.innerHTML = `<div class="pro-note">El archivo es demasiado grande (máx. 15 MB).</div>`; return; }
+        let items;
+        try {
+          const text = await f.text();
+          items = /^\s*</.test(text) ? parseKyero(text) : parseCsv(text);
+        } catch (err) { prev.innerHTML = `<div class="pro-note" style="border-color:#f87171;">⚠️ ${esc(err.message || "No se pudo leer el archivo")}</div>`; return; }
+        items = items.slice(0, 500);
+        const existing = await Store.list("crm_properties").catch(() => []);
+        const key = (x) => `${P.norm(x.address || "")}|${Math.round(x.price || 0)}`;
+        const have = new Set(existing.map(key));
+        const rows = items.map(toProperty).map((r) => ({ r, dup: have.has(key(r)) }));
+        const nNew = rows.filter((x) => !x.dup).length;
+        prev.innerHTML = `<div class="pro-card"><h3>${rows.length} inmueble${rows.length > 1 ? "s" : ""} en el archivo · ${nNew} nuevo${nNew === 1 ? "" : "s"}</h3>
+          <div style="max-height:260px;overflow:auto;"><table class="pro-table" style="width:100%;font-size:.82rem;"><thead><tr><th>Dirección / título</th><th>Municipio</th><th class="n">m²</th><th class="n">Precio</th><th></th></tr></thead><tbody>
+          ${rows.map(({ r, dup }) => `<tr${dup ? ' style="opacity:.5"' : ""}><td>${esc(r.address || "—")}</td><td>${esc(r.municipio || "—")}</td><td class="n">${r.sup ? esc(fmtInt(Math.round(r.sup))) : "—"}</td><td class="n">${r.price ? esc(fmtInt(Math.round(r.price))) + " €" : "—"}</td><td>${dup ? "ya en cartera" : ""}</td></tr>`).join("")}
+          </tbody></table></div>
+          <div class="of-item-actions" style="margin-top:10px;"><button type="button" class="pro-btn primary" id="xDoImport" ${nNew ? "" : "disabled"}>Añadir ${nNew} a la cartera</button></div></div>`;
+        $("#xDoImport", prev)?.addEventListener("click", async (ev) => {
+          ev.target.disabled = true; let ok = 0, fail = 0;
+          for (const { r, dup } of rows) {
+            if (dup) continue;
+            try { await Store.save("crm_properties", r); ok++; } catch { fail++; }
+            ev.target.textContent = `Añadiendo… ${ok + fail}/${nNew}`;
+          }
+          showToast(`${ok} inmueble${ok === 1 ? "" : "s"} añadido${ok === 1 ? "" : "s"} a la cartera${fail ? ` · ${fail} con error` : ""}`);
+          closeModal(); window.VVPro?.openOffice?.("cartera");
+        });
+      });
+      return box;
+    }
+
+    Object.assign(window.VVPro, { openExport, _p4: { kyeroXml, toCsv, parseKyero, parseCsv, toProperty, plainText } });
   };
 })();

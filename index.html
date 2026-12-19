@@ -4000,6 +4000,7 @@
             <button type="button" class="btn-mini-pill" id="btnContactAdvertiser">📞 Contactar anunciante</button>
           </div>
           ${item.demo ? `<div style="font-size:0.7rem;color:var(--tx-mute);">Anuncio de ejemplo: los datos no son reales.</div>` : ""}
+          ${isOwner || (!sb && !String(item.id).startsWith("viv-")) ? `<button type="button" class="btn-mini-pill" id="btnExportOwnListing">📦 Exportar a otros portales</button>` : ""}
           ${isOwner ? `<button type="button" class="btn-mini-pill" id="btnDeleteOwnListing" style="border-color:rgba(248,113,113,0.5);color:var(--tx-err);">🗑 Eliminar mi anuncio</button>` : ""}
         `;
 
@@ -4025,6 +4026,7 @@
           e.currentTarget.style.color = nowFav ? "#4ade80" : "#e2e8f0";
         });
 
+        document.getElementById("btnExportOwnListing")?.addEventListener("click", () => window.VVPro?.openExport?.({ ids: [item.id] }));
         document.getElementById("btnDeleteOwnListing")?.addEventListener("click", async (e) => {
           if (!window.confirm("¿Eliminar este anuncio? No se puede deshacer.")) return;
           e.currentTarget.disabled = true;
