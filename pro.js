@@ -945,6 +945,8 @@
           <label class="pro-field">Habitaciones mínimas<input name="min_rooms" inputmode="numeric" value="${esc(b.min_rooms ?? "")}" /></label>
         </div>
         <label class="pro-field">Notas<textarea name="notes">${esc(b.notes || "")}</textarea></label>
+        <label class="pro-check" style="margin-top:6px;"><input type="checkbox" name="alert_email" ${b.alert_email ? "checked" : ""}/> Enviarle por email los inmuebles nuevos que encajen</label>
+        <div class="pro-muted" style="margin:0 0 8px 26px;">Solo si el comprador te ha dado permiso. Cada email lleva un enlace para darse de baja.${CFG.alertsEnabled ? "" : " Los envíos automáticos se activan siguiendo AVISOS.md; mientras tanto puedes enviarlos tú con «✉️ Enviar por email»."}</div>
         <div class="of-item-actions"><button type="submit" class="pro-btn primary">Guardar</button><button type="button" class="pro-btn ghost" data-of-back>Cancelar</button></div>
       </form>`;
     }
@@ -1312,12 +1314,13 @@
           const crit = [b.op === "alquilar" ? "Alquilar" : "Comprar", b.type && b.type !== "Cualquiera" ? b.type : "", b.zones, b.max_price ? `hasta ${eur(+b.max_price)}` : "", b.min_area ? `≥ ${fmtInt(b.min_area)} m²` : "", b.min_rooms ? `≥ ${b.min_rooms} hab.` : ""].filter(Boolean).join(" · ");
           return `<div class="of-item" data-id="${esc(b.id)}">
             <div class="of-item-top"><div><div class="of-item-title">${esc(b.name)}</div><div class="of-item-meta">${esc(crit)}</div></div>
-              <span class="of-status" style="color:${nw.length ? "#dc2626" : "#64748b"}">${all.length} coincidencias${nw.length ? ` · ${nw.length} nuevas` : ""}</span></div>
+              <span class="of-status" style="color:${nw.length ? "#dc2626" : "#64748b"}">${all.length} coincidencias${nw.length ? ` · ${nw.length} nuevas` : ""}${b.alert_email ? " · ✉️ avisos" : ""}</span></div>
             <div class="of-item-meta">${b.phone ? `📞 <a href="tel:${esc(tel(b.phone))}">${esc(b.phone)}</a> ` : ""}${b.email ? `✉️ <a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : ""}</div>
             ${b.notes ? `<div class="of-item-meta">📝 ${esc(b.notes)}</div>` : ""}
             <div class="of-item-actions">
               <button type="button" class="pro-btn sm" data-matches ${all.length ? "" : "disabled"}>🏠 Ver coincidencias</button>
               ${nw.length ? `<button type="button" class="pro-btn sm ghost" data-seen>✓ Marcar como vistas</button>` : ""}
+              ${b.email && all.length ? `<button type="button" class="pro-btn sm ghost" data-mail>✉️ Enviar por email</button>` : ""}
               <button type="button" class="pro-btn sm ghost" data-hist-btn>🕘 Historial (${cache.events.filter((e) => e.buyer_id === b.id).length})</button>
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
@@ -1340,10 +1343,26 @@
           $$("[data-golist]", ml).forEach((g) => g.addEventListener("click", () => { const [la, ln] = g.dataset.golist.split(",").map(Number); closeModal(); VV.setAppMode("viviendia"); setTimeout(() => VV.map.setView([la, ln], 17), 200); }));
         });
         $("[data-hist-btn]", el)?.addEventListener("click", () => toggleHistory(el, (x) => x.buyer_id === b.id, rerender, body, { buyer_id: b.id }));
+        $("[data-mail]", el)?.addEventListener("click", () => mailMatches(b, rerender));
         $("[data-seen]", el)?.addEventListener("click", async () => { await Store.save("crm_buyers", { ...b, seen_ids: buyerMatches(b).map((i) => String(i.id)) }); await refreshData(); rerender(); });
         $("[data-edit]", el)?.addEventListener("click", () => editBuyer(body, box, b));
         $("[data-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar este comprador?")) return; await Store.remove("crm_buyers", b.id); await refreshData(); rerender(); });
       });
+    }
+    // Email preparado con las coincidencias, para enviarlo desde el correo del agente
+    async function mailMatches(b, rerender) {
+      const nw = newMatches(b);
+      const list = (nw.length ? nw : buyerMatches(b)).slice(0, 10);
+      const site = location.href.replace(/[?#].*$/, "");
+      const ag = getAgent();
+      const lines = list.map((i) => `• ${i.title || i.type} — ${eur(i.price)}${i.op === "alquilar" ? "/mes" : ""} · ${fmtInt(i.area)} m²${i.rooms ? ` · ${i.rooms} hab.` : ""}${i.city ? ` · ${i.city}` : ""}\n  ${isDemoListing(i) ? site : `${site}?anuncio=${encodeURIComponent(i.id)}`}`);
+      const bodyTxt = `Hola ${String(b.name || "").split(" ")[0]},\n\n${nw.length ? "Han entrado inmuebles nuevos" : "Te paso inmuebles"} que encajan con lo que buscas:\n\n${lines.join("\n\n")}\n\nSi alguno te interesa, dime y organizamos una visita.\n\nUn saludo,\n${[ag.name, ag.agency, ag.phone].filter(Boolean).join("\n")}`;
+      const subject = `${list.length} inmueble${list.length === 1 ? "" : "s"} que encaja${list.length === 1 ? "" : "n"} con tu búsqueda`;
+      location.href = `mailto:${encodeURIComponent(b.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyTxt)}`;
+      await Store.save("crm_buyers", { ...b, seen_ids: [...new Set([...(b.seen_ids || []), ...list.map((i) => String(i.id))])] }).catch(() => {});
+      await logEvent({ kind: "email", buyer_id: b.id, title: `Email con ${list.length} inmueble${list.length === 1 ? "" : "s"}`, text: list.map((i) => i.title || i.type).join(", ") });
+      await refreshData();
+      rerender();
     }
     function editBuyer(body, box, b) {
       body.innerHTML = buyerForm(b);
@@ -1352,7 +1371,10 @@
         e.preventDefault();
         const f = new FormData(e.target);
         const rec = { ...b, name: f.get("name"), phone: f.get("phone"), email: f.get("email"), op: f.get("op"), type: f.get("type"), zones: f.get("zones"),
-          max_price: num(f.get("max_price")), min_area: num(f.get("min_area")), min_rooms: num(f.get("min_rooms")), notes: f.get("notes") };
+          max_price: num(f.get("max_price")), min_area: num(f.get("min_area")), min_rooms: num(f.get("min_rooms")), notes: f.get("notes"),
+          alert_email: f.get("alert_email") === "on" };
+        if (rec.alert_email && !String(rec.email || "").includes("@")) { showToast("Para enviarle avisos, añade el email del comprador"); return; }
+        if (rec.alert_email && !b.alert_email) rec.alert_consent_at = new Date().toISOString();
         // Un comprador nuevo empieza con lo que ya está publicado como "visto": los avisos son para lo que entre después
         if (!b.id) rec.seen_ids = buyerMatches(rec).map((i) => String(i.id));
         try { await Store.save("crm_buyers", rec); showToast("Comprador guardado"); } catch (err) { showToast(`No se pudo guardar: ${err.message || err}`); }

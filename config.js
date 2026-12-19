@@ -22,6 +22,10 @@ window.VIVIENDIA_CONFIG = {
 
   // ---- Datos del titular de la web (aviso legal y privacidad) ----
   // Obligatorios por la LSSI y el RGPD antes de abrir la web al público o cobrar.
+  // ---- Avisos por email a compradores (ver AVISOS.md) ----
+  // Ponlo a true cuando hayas publicado la función buyer-alerts y su programación.
+  alertsEnabled: false,
+
   legal: {
     titular: "",      // Nombre y apellidos, o razón social
     nif: "",          // NIF / CIF

@@ -1,0 +1,133 @@
+// Viviendia · Avisos por email a compradores
+// Busca los anuncios publicados desde el último aviso de cada comprador que
+// ha aceptado recibirlos y le envía un email con los que encajan.
+// Se ejecuta programada (ver AVISOS.md). Secretos (Supabase → Edge Functions → Secrets):
+//   RESEND_API_KEY   clave de Resend (https://resend.com)
+//   ALERT_FROM       remitente verificado, p. ej. "Viviendia <avisos@tudominio.es>"
+//   SITE_URL         dirección de la web, p. ej. https://kgonzalez0092.github.io/Viviendia/
+//   CRON_SECRET      contraseña larga inventada; la programación la envía en la cabecera x-cron-secret
+// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los pone Supabase automáticamente.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+const MAX_PER_EMAIL = 10;
+
+type Buyer = {
+  id: string; owner_id: string; name: string; email: string; op: string; type: string; zones: string;
+  max_price: number | null; min_area: number | null; min_rooms: number | null;
+  alert_consent_at: string | null; last_alert_at: string | null; unsub_token: string;
+};
+type Listing = {
+  id: string; created_at: string; op: string; type: string; title: string; city: string; province: string;
+  display_address: string; price: number; area: number; rooms: number; photos: string[] | null;
+};
+
+const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const fmt = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+function matches(b: Buyer, l: Listing): boolean {
+  if (l.op !== (b.op || "comprar")) return false;
+  if (b.type && b.type !== "Cualquiera" && l.type !== b.type) return false;
+  if (b.max_price && Number(l.price) > Number(b.max_price)) return false;
+  if (b.min_area && Number(l.area) < Number(b.min_area)) return false;
+  if (b.min_rooms && (l.rooms || 0) < b.min_rooms) return false;
+  const zones = String(b.zones || "").split(",").map(norm).filter(Boolean);
+  if (zones.length) {
+    const hay = norm(`${l.city} ${l.province} ${l.display_address}`);
+    if (!zones.some((z) => hay.includes(z))) return false;
+  }
+  return true;
+}
+
+function emailHtml(b: Buyer, list: Listing[], agent: Record<string, string> | null, site: string, unsub: string) {
+  const color = agent?.color && /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : "#15803d";
+  const who = agent?.agency || agent?.name || "Viviendia";
+  const items = list.map((l) => {
+    const url = `${site}?anuncio=${encodeURIComponent(l.id)}`;
+    const photo = l.photos?.[0] && /^https:\/\//.test(l.photos[0]) ? l.photos[0] : "";
+    return `<tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;">
+      ${photo ? `<a href="${esc(url)}"><img src="${esc(photo)}" width="140" style="float:left;margin-right:12px;border-radius:8px;max-height:100px;object-fit:cover;" alt=""></a>` : ""}
+      <a href="${esc(url)}" style="color:#0f172a;font-weight:700;text-decoration:none;font-size:15px;">${esc(l.title)}</a><br>
+      <span style="color:${color};font-weight:800;font-size:17px;">${fmt(l.price)} €${l.op === "alquilar" ? "/mes" : ""}</span><br>
+      <span style="color:#64748b;font-size:13px;">${fmt(l.area)} m²${l.rooms ? ` · ${l.rooms} hab.` : ""} · ${esc(l.city || l.display_address)}</span>
+    </td></tr>`;
+  }).join("");
+  return `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 10px;">
+  <table width="100%" style="max-width:600px;background:#fff;border-radius:12px;" cellpadding="0" cellspacing="0">
+    <tr><td style="padding:18px 22px;border-bottom:3px solid ${color};font-size:18px;font-weight:800;color:${color};">${esc(who)}</td></tr>
+    <tr><td style="padding:18px 22px;color:#0f172a;font-size:15px;">
+      Hola ${esc(String(b.name || "").split(" ")[0])},<br><br>
+      Han entrado ${list.length === 1 ? "un inmueble nuevo que encaja" : `${list.length} inmuebles nuevos que encajan`} con lo que buscas:
+      <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;">${items}</table>
+      <p style="margin-top:16px;">Si alguno te interesa, responde a este email${agent?.phone ? ` o llama al ${esc(agent.phone)}` : ""} y organizamos una visita.</p>
+      ${agent ? `<p style="margin:0;">${esc(agent.name)}${agent.agency && agent.name ? `<br>${esc(agent.agency)}` : ""}</p>` : ""}
+    </td></tr>
+    <tr><td style="padding:12px 22px;color:#94a3b8;font-size:11px;">
+      Recibes este email porque pediste a ${esc(who)} que te avisara de inmuebles que encajen con tu búsqueda.
+      <a href="${esc(unsub)}" style="color:#64748b;">Darme de baja</a> · <a href="${esc(site)}privacidad.html" style="color:#64748b;">Privacidad</a>
+    </td></tr>
+  </table></td></tr></table></body></html>`;
+}
+
+Deno.serve(async (req) => {
+  const secret = env("CRON_SECRET");
+  if (!secret || req.headers.get("x-cron-secret") !== secret) return new Response("No autorizado", { status: 401 });
+  for (const k of ["RESEND_API_KEY", "ALERT_FROM", "SITE_URL"]) if (!env(k)) return new Response(`Falta el secreto ${k}`, { status: 500 });
+
+  const site = env("SITE_URL").replace(/\/?$/, "/");
+  const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+  const dry = new URL(req.url).searchParams.get("dry") === "1";
+
+  const { data: buyers, error: be } = await sb.from("crm_buyers")
+    .select("id, owner_id, name, email, op, type, zones, max_price, min_area, min_rooms, alert_consent_at, last_alert_at, unsub_token")
+    .eq("alert_email", true).neq("email", "");
+  if (be) return new Response(`Error leyendo compradores: ${be.message}`, { status: 500 });
+  if (!buyers?.length) return Response.json({ buyers: 0, sent: 0 });
+
+  const since = buyers.reduce((m, b) => {
+    const t = b.last_alert_at || b.alert_consent_at || new Date(Date.now() - 86400000).toISOString();
+    return t < m ? t : m;
+  }, new Date().toISOString());
+  const { data: listings, error: le } = await sb.from("listings")
+    .select("id, created_at, op, type, title, city, province, display_address, price, area, rooms, photos")
+    .eq("status", "published").gt("created_at", since).order("created_at", { ascending: false }).limit(1000);
+  if (le) return new Response(`Error leyendo anuncios: ${le.message}`, { status: 500 });
+
+  const owners = [...new Set(buyers.map((b) => b.owner_id))];
+  const { data: profiles } = await sb.from("agent_profiles").select("user_id, name, agency, phone, email, color").in("user_id", owners);
+  const profileOf = (id: string) => (profiles || []).find((p) => p.user_id === id) || null;
+
+  const now = new Date().toISOString();
+  const result: Array<Record<string, unknown>> = [];
+  for (const b of buyers as Buyer[]) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) continue;
+    const from = b.last_alert_at || b.alert_consent_at || new Date(Date.now() - 86400000).toISOString();
+    const list = ((listings || []) as Listing[]).filter((l) => l.created_at > from && matches(b, l)).slice(0, MAX_PER_EMAIL);
+    if (!list.length) continue;
+    const agent = profileOf(b.owner_id);
+    const unsub = `${site}baja.html?t=${encodeURIComponent(b.unsub_token)}`;
+    const subject = list.length === 1 ? `Nuevo inmueble: ${list[0].title}` : `${list.length} inmuebles nuevos que encajan con tu búsqueda`;
+    if (dry) { result.push({ buyer: b.id, would_send: list.length }); continue; }
+
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: env("ALERT_FROM"), to: [b.email], subject,
+        reply_to: agent?.email && agent.email.includes("@") ? agent.email : undefined,
+        html: emailHtml(b, list, agent, site, unsub),
+        headers: { "List-Unsubscribe": `<${unsub}>` }
+      })
+    });
+    if (!res.ok) { result.push({ buyer: b.id, error: `${res.status} ${await res.text()}`.slice(0, 300) }); continue; }
+    await sb.from("crm_buyers").update({ last_alert_at: now }).eq("id", b.id);
+    await sb.from("crm_events").insert({
+      owner_id: b.owner_id, kind: "email", buyer_id: b.id, done: true,
+      title: `Aviso automático con ${list.length} inmueble${list.length === 1 ? "" : "s"}`, text: list.map((l) => l.title).join(", ").slice(0, 3900)
+    });
+    result.push({ buyer: b.id, sent: list.length });
+  }
+  return Response.json({ buyers: buyers.length, listings: listings?.length || 0, result });
+});

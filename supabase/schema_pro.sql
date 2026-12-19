@@ -176,8 +176,9 @@ create or replace function public.crm_set_owner()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
-    new.owner_id := auth.uid();
-    new.agency_id := (select agency_id from agency_members where user_id = auth.uid() limit 1);
+    -- auth.uid() es nulo solo para el servidor (p. ej. la función de avisos por email)
+    new.owner_id := coalesce(auth.uid(), new.owner_id);
+    new.agency_id := (select agency_id from agency_members where user_id = new.owner_id limit 1);
   else
     new.owner_id := old.owner_id;
     new.agency_id := old.agency_id;

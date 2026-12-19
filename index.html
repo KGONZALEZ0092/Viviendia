@@ -4308,6 +4308,18 @@
           }
         });
         await loadRemoteListings();
+        openListingFromUrl();
+      }
+
+      // Enlace directo a un anuncio (?anuncio=<id>), por ejemplo desde los avisos por email
+      function openListingFromUrl() {
+        const id = new URLSearchParams(location.search).get("anuncio");
+        if (!id) return;
+        const item = getAllListings().find((x) => String(x.id) === id);
+        if (!item) { showToast("Este anuncio ya no está publicado"); return; }
+        if (state.mode === "data") setAppMode("viviendia");
+        mainMap.setView([item.lat, item.lng], 16);
+        openListingDetail(item.id);
       }
 
       function openCreateAdModal() {
