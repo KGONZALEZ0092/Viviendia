@@ -2123,8 +2123,17 @@
       align-items: center;
       font-weight: 800;
       color: var(--accent-light);
-      margin-bottom: 8px;
+      margin: -12px -12px 8px;
+      padding: 10px 12px;
+      /* Cabecera fija: la ✕ queda siempre a la vista al bajar por la lista */
+      position: sticky;
+      top: -12px;
+      z-index: 2;
+      background: rgb(var(--s0-rgb));
+      border-bottom: 1px solid var(--accent-border);
+      border-radius: 16px 16px 0 0;
     }
+    .layers-panel-head #btnCloseLayersPanel { width: 34px; height: 34px; padding: 0; font-size: 1rem; flex: none; }
     .layers-panel-body { display: flex; flex-direction: column; gap: 6px; }
     .layers-group-title {
       margin-top: 6px;
