@@ -772,6 +772,10 @@
     }
     .price-pin.fav::before { content: "♥ "; }
     .price-pin.fav:hover { background: #e11d48; }
+    .price-pin.fav.drop::before { content: "📉 "; }
+    .price-pin.fav.drop { box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.85), 0 4px 12px rgba(0,0,0,.35); }
+    .fav-drop { font-size: 0.72rem; font-weight: 800; color: #fbbf24; margin-top: 2px; }
+    html[data-theme="light"] .fav-drop { color: #b45309; }
 
     .price-pin.seen:hover {
       background: var(--pin-seen-bg);
@@ -3853,6 +3857,7 @@
         }
         remoteListings = (data || []).map(mapRemoteListing);
         renderMapPropertyPins();
+        setTimeout(checkFavoriteDrops, 1500);
       }
 
       function formatPrice(item) {
@@ -3917,7 +3922,7 @@
           const isFav = favoriteIds.has(item.id);
           const icon = L.divIcon({
             className: "",
-            html: `<div class="price-pin ${isSeen ? "seen" : ""} ${isFav ? "fav" : ""}" data-pin-id="${esc(item.id)}" title="${isFav ? "En favoritos" : ""}">${formatPrice(item)}</div>`,
+            html: `<div class="price-pin ${isSeen ? "seen" : ""} ${isFav ? "fav" : ""} ${favPriceDrop(item) ? "drop" : ""}" data-pin-id="${esc(item.id)}" title="${isFav ? (favPriceDrop(item) ? `Ha bajado ${fmtEur(favPriceDrop(item).diff)} desde que lo guardaste` : "En favoritos") : ""}">${formatPrice(item)}</div>`,
             iconSize: null,
             iconAnchor: [46, 16]
           });
@@ -3996,15 +4001,36 @@
       });
 
       function toggleFavorite(id) {
+        const prices = safeGet("viviendia_fav_prices_v1", {}) || {};
         if (favoriteIds.has(id)) {
           favoriteIds.delete(id);
+          delete prices[id];
           showToast("Eliminado de favoritos");
         } else {
           favoriteIds.add(id);
-          showToast("Guardado en favoritos");
+          const it = getAllListings().find((x) => x.id === id);
+          if (it && +it.price > 0) prices[id] = +it.price;
+          showToast("Guardado en favoritos · te avisaremos si baja de precio");
         }
         safeSet("viviendia_fav_ids_v1", [...favoriteIds]);
+        safeSet("viviendia_fav_prices_v1", prices);
         renderMapPropertyPins();
+      }
+      // Precio con el que se guardó el favorito, si ahora es más bajo
+      function favPriceDrop(item) {
+        if (!item || !favoriteIds.has(item.id)) return null;
+        const was = +(safeGet("viviendia_fav_prices_v1", {}) || {})[item.id];
+        const now = +item.price;
+        if (!(was > 0 && now > 0 && now < was)) return null;
+        return { was, now, diff: was - now, pct: Math.round(((was - now) / was) * 1000) / 10 };
+      }
+      function checkFavoriteDrops() {
+        const notified = safeGet("viviendia_fav_notified_v1", {}) || {};
+        const drops = getAllListings().map((it) => [it, favPriceDrop(it)]).filter(([it, d]) => d && notified[it.id] !== d.now);
+        if (!drops.length) return;
+        drops.forEach(([it, d]) => { notified[it.id] = d.now; });
+        safeSet("viviendia_fav_notified_v1", notified);
+        showToast(drops.length === 1 ? `📉 «${drops[0][0].title}» ha bajado ${fmtEur(drops[0][1].diff)} desde que lo guardaste` : `📉 ${drops.length} de tus favoritos han bajado de precio`);
       }
 
       function closeListingDetail(id) {
@@ -4142,6 +4168,40 @@
       });
 
       // =====================================================================
+      // Borrador de descripción a partir de los datos del formulario, del Catastro y del entorno (sin IA ni servicios externos)
+      function buildAutoDescription(d) {
+        const rent = d.op === "alquilar";
+        const typeL = { "Piso": "piso", "Casa o chalet": "casa", "Ático": "ático", "Local o nave": "local", "Terreno": "terreno" }[d.type] || String(d.type || "inmueble").toLowerCase();
+        const fem = typeL === "casa";
+        const city = (d.addr.split(",").map((x) => x.trim()).filter(Boolean).pop() || state.municipio || "").replace(/^\d{5}\s*/, "");
+        const street = d.addr.split(",")[0]?.trim() || "";
+        // Datos del Catastro solo si la parcela abierta es la misma dirección
+        const cat = state.catastro;
+        const norm = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+        const sameCat = cat && street && norm(cat.direccion || "").includes(norm(street).replace(/^(calle|c\/|carrer|avenida|avinguda|av\.?|cl)\s+/i, "").slice(0, 12));
+        const unit = sameCat ? (cat.units || []).find((u) => /vivienda|residencial/i.test(u.uso || "")) || (cat.units || [])[0] : null;
+        const year = unit?.ant ? parseInt(unit.ant, 10) : null;
+        const plot = sameCat && cat.supSuelo && /casa/.test(typeL) ? cat.supSuelo : null;
+        const extras = d.extras || [];
+        const lower = (x) => x.toLowerCase();
+        const roomsTxt = d.rooms ? `${d.rooms} ${d.rooms === 1 ? "habitación" : "habitaciones"}` : "";
+        const bathsTxt = d.baths ? `${d.baths} ${d.baths === 1 ? "baño" : "baños"}` : "";
+        const title = `${typeL.charAt(0).toUpperCase() + typeL.slice(1)}${d.rooms ? ` de ${roomsTxt}` : ""}${extras.includes("Terraza") ? " con terraza" : extras.includes("Piscina") ? " con piscina" : ""}${city ? ` en ${city}` : ""}`;
+        const p1 = `${rent ? "Se alquila" : "Se vende"} ${fem ? "una" : "un"} ${typeL}${d.area ? ` de ${fmtInt(d.area)} m² construidos` : ""}${city ? ` en ${d.hideExact ? "la zona de " : ""}${city}` : ""}${plot ? `, sobre una parcela de ${fmtInt(plot)} m²` : ""}.`
+          + (roomsTxt || bathsTxt ? ` Dispone de ${[roomsTxt, bathsTxt].filter(Boolean).join(" y ")}.` : "")
+          + (year && year > 1800 ? ` El edificio es de ${year}${new Date().getFullYear() - year > 40 ? "" : ""}, según el Catastro.` : "");
+        const extraTxt = extras.length ? `Cuenta con ${extras.length > 1 ? `${extras.slice(0, -1).map(lower).join(", ")} y ${lower(extras[extras.length - 1])}` : lower(extras[0])}.` : "";
+        // Entorno: servicios a pie y distancias si la ficha abierta es este punto
+        let env = "";
+        if (sameCat && state.walk?.cards?.length) {
+          const pick = state.walk.cards.map(([k, v]) => [k.replace(/^\S+\s/, ""), parseInt(v, 10) || 0]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => lower(k));
+          if (pick.length) env = `En un radio de unos 600 m a pie hay ${pick.join(", ")}.`;
+        }
+        const priceTxt = d.price > 0 ? `${rent ? "Renta" : "Precio"}: ${fmtEur(d.price)}${rent ? " al mes" : ""}${d.area > 0 && !rent ? ` (${fmtInt(d.price / d.area)} €/m²)` : ""}.` : "";
+        const text = [p1, extraTxt, env, priceTxt, "Contacta para más información o para concertar una visita."].filter(Boolean).join("\n\n");
+        return { title, text };
+      }
+
       // 4. MODAL DE FAVORITOS
       // =====================================================================
       function openFavoritesModal() {
@@ -4166,6 +4226,7 @@
                   <div style="min-width:0;flex:1;cursor:pointer;" data-open-fav="${esc(it.id)}">
                     <div style="font-size:0.84rem;font-weight:800;color:var(--tx-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.title)}</div>
                     <div style="font-size:0.74rem;color:var(--tx-green);font-weight:800;">${formatPrice(it)} · ${esc(it.area)} m² · ${esc(it.city)}</div>
+                    ${favPriceDrop(it) ? `<div class="fav-drop">📉 Ha bajado ${esc(fmtEur(favPriceDrop(it).diff))} (−${esc(String(favPriceDrop(it).pct).replace(".", ","))} %) · antes ${esc(fmtEur(favPriceDrop(it).was))}</div>` : ""}
                   </div>
                   <button type="button" class="btn-mini-pill" data-remove-fav="${esc(it.id)}">Quitar</button>
                 </div>
@@ -4521,8 +4582,12 @@
               <input type="text" id="newAdTitle" class="p-input" placeholder="Ej. Piso luminoso con terraza y vistas en Alella" />
             </div>
             <div class="field-col">
-              <label>Descripción</label>
-              <textarea id="newAdDesc" class="p-textarea" placeholder="Describe orientación, reforma, entorno, transporte..."></textarea>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <label for="newAdDesc">Descripción</label>
+                <button type="button" class="btn-mini-pill" id="btnAutoDesc" title="Redacta un borrador con los datos del formulario y, si coinciden, los del Catastro y el entorno">✨ Redactar con los datos</button>
+              </div>
+              <textarea id="newAdDesc" class="p-textarea" rows="7" placeholder="Describe orientación, reforma, entorno, transporte..."></textarea>
+              <div style="font-size:0.7rem;color:var(--tx-mute);">El borrador usa solo datos que tienes aquí: revísalo y añade lo que no se ve en los datos (reformas, orientación, vistas…).</div>
             </div>
           </div>
 
@@ -4608,6 +4673,23 @@
         document.getElementById("btnBathsPlus")?.addEventListener("click", () => {
           draftBaths = Math.min(10, draftBaths + 1);
           document.getElementById("valBathsCount").textContent = String(draftBaths);
+        });
+
+        document.getElementById("btnAutoDesc")?.addEventListener("click", () => {
+          const ta = document.getElementById("newAdDesc");
+          if (ta.value.trim() && !confirm("¿Sustituir la descripción que has escrito por un borrador nuevo?")) return;
+          const draft = buildAutoDescription({
+            op: document.getElementById("newAdOp")?.value || "comprar",
+            type: document.getElementById("newAdType")?.value || "Piso",
+            addr: (document.getElementById("newAdAddr")?.value || "").trim(),
+            price: parseFloat(document.getElementById("newAdPrice")?.value || "0"),
+            area: parseFloat(document.getElementById("newAdArea")?.value || "0"),
+            rooms: draftRooms, baths: draftBaths, extras: [...selectedExtras], hideExact: draftHideExact
+          });
+          ta.value = draft.text;
+          const t = document.getElementById("newAdTitle");
+          if (t && !t.value.trim()) t.value = draft.title;
+          showToast("✨ Borrador listo: revísalo antes de publicar");
         });
 
         box.querySelectorAll("#newAdExtrasRow .extra-chip").forEach((chip) => {

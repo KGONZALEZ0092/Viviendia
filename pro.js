@@ -924,6 +924,7 @@
           <label class="pro-field">Superficie (m²)<input name="sup" inputmode="decimal" value="${esc(p.sup ?? "")}" /></label>
           <label class="pro-field">Propietario<input name="owner_name" value="${esc(p.owner_name || "")}" /></label>
           <label class="pro-field">Teléfono del propietario<input name="owner_phone" value="${esc(p.owner_phone || "")}" inputmode="tel" /></label>
+          <label class="pro-field">Honorarios (% del precio)<input name="commission_pct" inputmode="decimal" value="${esc(p.docs?.commission_pct ?? "")}" placeholder="3" /></label>
         </div>
         <label class="pro-field">Notas<textarea name="notes">${esc(p.notes || "")}</textarea></label>
         <details><summary class="pro-muted" style="cursor:pointer;">Documentación aportada</summary><div class="of-docs">${docs}</div></details>
@@ -1060,7 +1061,7 @@
         <div class="ag-acts">
           ${isAppt(e) ? `<button type="button" class="pro-btn sm ${e.done ? "ghost" : ""}" data-done title="Marcar como hecha">${e.done ? "↺" : "✓"}</button><button type="button" class="pro-btn sm ghost" data-ics title="Añadir a mi calendario">📅</button>` : ""}
           ${e.kind === "visita" ? `<button type="button" class="pro-btn sm ghost" data-hv title="Hoja de visita firmada">✍️</button>` : ""}
-          ${e.kind === "hoja" && e.doc ? `<button type="button" class="pro-btn sm ghost" data-hv-view title="Ver la hoja firmada">📄</button>` : ""}
+          ${(e.kind === "hoja" || e.kind === "documento") && e.doc ? `<button type="button" class="pro-btn sm ghost" data-hv-view title="Ver el documento firmado">📄</button>` : ""}
           <button type="button" class="pro-btn sm ghost" data-ev-edit title="Editar">✏️</button>
           <button type="button" class="pro-btn sm danger" data-ev-del title="Borrar">🗑</button>
         </div>
@@ -1073,7 +1074,7 @@
         $("[data-done]", el)?.addEventListener("click", async () => { await Store.save("crm_events", { ...e, done: !e.done }); await refreshData(); rerender(); });
         $("[data-ics]", el)?.addEventListener("click", () => icsFor(e));
         $("[data-hv]", el)?.addEventListener("click", () => openVisitSheet({ property_id: e.property_id, buyer_id: e.buyer_id, at: e.at, event_id: e.id }));
-        $("[data-hv-view]", el)?.addEventListener("click", () => printHoja(e.doc));
+        $("[data-hv-view]", el)?.addEventListener("click", () => (e.kind === "documento" ? printDoc(e.doc) : printHoja(e.doc)));
         $("[data-ev-edit]", el)?.addEventListener("click", () => editEvent(body, rerender, e));
         $("[data-ev-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar esta entrada?")) return; await Store.remove("crm_events", e.id); await refreshData(); rerender(); });
       });
@@ -1291,6 +1292,213 @@
       });
     }
 
+    // ---------- documentos firmables: nota de encargo, reserva y arras ----------
+    const eurTxt = (v) => (Number.isFinite(+v) && +v > 0 ? eur(+v) : "____ €");
+    const pctTxt = (v) => String(v ?? "__").replace(".", ",");
+    const dateTxt = (v) => (v ? new Date(v).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" }) : "__ de ______ de ____");
+    const DOC_TYPES = {
+      encargo: {
+        icon: "📝", title: "Nota de encargo de venta", short: "Encargo",
+        groups: [
+          ["La propiedad", [["owner_name", "Nombre y apellidos", "text", true], ["owner_dni", "DNI / NIE"], ["owner_phone", "Teléfono", "tel"], ["owner_email", "Email", "email"]]],
+          ["Condiciones", [["price", "Precio de venta (€)", "num", true], ["commission_pct", "Honorarios (% del precio)", "num", true], ["iva", "Honorarios más IVA", "check"], ["months", "Duración (meses)", "num", true], ["exclusiva", "En exclusiva", "check"]]]
+        ],
+        defaults: { commission_pct: 3, iva: true, months: 6, exclusiva: true },
+        clause: (v, who) => `La propiedad encarga a ${who} la intermediación para la venta del inmueble descrito por un precio de ${eurTxt(v.price)}. ${v.exclusiva ? `El encargo es en exclusiva: mientras esté vigente, la propiedad no encargará la venta a otros intermediarios y comunicará a ${who} cualquier persona interesada que contacte con ella.` : "El encargo no es en exclusiva."} Los honorarios de ${who} serán el ${pctTxt(v.commission_pct || "__")} % del precio final de venta${v.iva ? " más el IVA correspondiente" : ", impuestos incluidos"}, y se cobrarán a la firma del contrato de arras o, si no lo hay, de la escritura de compraventa. El encargo dura ${v.months || "__"} meses desde su firma y se prorroga por periodos iguales salvo que una de las partes comunique lo contrario con 15 días de antelación.`,
+        sigs: [["p1", "Firma de la propiedad", true, "owner_name"], ["ag", "Firma del agente", false, null]]
+      },
+      reserva: {
+        icon: "🔖", title: "Documento de reserva y oferta de compra", short: "Reserva",
+        groups: [
+          ["Comprador/a", [["buyer_name", "Nombre y apellidos", "text", true], ["buyer_dni", "DNI / NIE"], ["buyer_phone", "Teléfono", "tel"], ["buyer_email", "Email", "email"]]],
+          ["Oferta", [["price", "Precio ofrecido (€)", "num", true], ["amount", "Importe de la reserva (€)", "num", true], ["days", "Plazo para aceptar (días)", "num", true]]]
+        ],
+        defaults: { days: 10 },
+        clause: (v, who) => `El/la comprador/a entrega a ${who} la cantidad de ${eurTxt(v.amount)} en concepto de reserva del inmueble descrito y como garantía de su oferta de compra por un precio de ${eurTxt(v.price)}. ${who} trasladará la oferta a la propiedad. Si la propiedad la acepta en un plazo de ${v.days || "__"} días, la cantidad entregada se descontará del precio en el contrato de arras. Si no la acepta en ese plazo, se devolverá íntegra al comprador. Si, aceptada la oferta, el comprador desiste de la compra, perderá la cantidad entregada.`,
+        sigs: [["p1", "Firma del comprador/a", true, "buyer_name"], ["ag", "Firma del agente", false, null]]
+      },
+      arras: {
+        icon: "🤝", title: "Contrato de arras penitenciales", short: "Arras",
+        groups: [
+          ["Parte vendedora", [["owner_name", "Nombre y apellidos", "text", true], ["owner_dni", "DNI / NIE", "text", true]]],
+          ["Parte compradora", [["buyer_name", "Nombre y apellidos", "text", true], ["buyer_dni", "DNI / NIE", "text", true]]],
+          ["Condiciones", [["price", "Precio total (€)", "num", true], ["amount", "Arras entregadas (€)", "num", true], ["deadline", "Fecha límite de la escritura", "date", true]]]
+        ],
+        defaults: {},
+        clause: (v, who) => {
+          const rest = Number.isFinite(+v.price) && Number.isFinite(+v.amount) && +v.price > 0 ? eur(+v.price - (+v.amount || 0)) : "____ €";
+          return `La parte vendedora vende a la parte compradora el inmueble descrito, libre de cargas, arrendatarios y ocupantes, y al corriente de pago de impuestos y gastos de comunidad, por un precio total de ${eurTxt(v.price)}. En este acto la parte compradora entrega ${eurTxt(v.amount)} en concepto de arras penitenciales, según el artículo 1454 del Código Civil, que se descontarán del precio. Si la parte compradora desiste de la compra, perderá las arras entregadas; si desiste la parte vendedora, deberá devolverlas duplicadas. La escritura pública de compraventa se firmará como máximo el ${dateTxt(v.deadline)} ante el notario que elija la parte compradora, y en ese momento se pagará el resto del precio, ${rest}. Los gastos e impuestos se pagarán según la ley. La operación se ha realizado por mediación de ${who}.`;
+        },
+        sigs: [["p1", "Firma de la parte vendedora", true, "owner_name"], ["p2", "Firma de la parte compradora", true, "buyer_name"], ["ag", "Firma del agente (intermediario)", false, null]]
+      }
+    };
+    function docHtml(d) {
+      const T = DOC_TYPES[d.type] || DOC_TYPES.encargo;
+      const color = /^#[0-9a-f]{6}$/i.test(d.agent?.color || "") ? d.agent.color : "#15803d";
+      const who = d.agent?.agency || d.agent?.name || "Viviendia";
+      const v = d.values || {};
+      const row = (k, x) => (x ? `<tr><th>${esc(k)}</th><td>${esc(x)}</td></tr>` : "");
+      const fmtV = (f, x) => (f[2] === "num" ? (/pct/.test(f[0]) ? `${pctTxt(x)} %` : f[0] === "days" ? `${x} días` : f[0] === "months" ? `${x} meses` : eur(+x)) : f[2] === "check" ? (x ? "Sí" : "No") : f[2] === "date" ? dateTxt(x) : String(x));
+      const groups = T.groups.map(([g, fs]) => {
+        const rows = fs.filter((f) => v[f[0]] !== "" && v[f[0]] != null && !(f[2] === "num" && !Number.isFinite(+v[f[0]]))).map((f) => row(f[1].replace(/ \(.*\)$/, ""), fmtV(f, v[f[0]]))).join("");
+        return rows ? `<h2>${esc(g)}</h2><table>${rows}</table>` : "";
+      }).join("");
+      const sigs = T.sigs.map(([k, label, , nameKey]) => `<div class="sig"><small>${esc(label)}</small>${d.sigs?.[k] ? `<img src="${d.sigs[k]}" alt="${esc(label)}">` : `<div class="blank"></div>`}<small>${esc(nameKey ? v[nameKey] || "" : d.agent?.name || who)}</small></div>`).join("");
+      return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(T.title)} · ${esc(d.property.address || "")}</title><style>
+        @page { size: A4; margin: 16mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 12.5px; max-width: 760px; margin: 0 auto; }
+        .top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid ${color}; padding-bottom: 8px; }
+        .top b { font-size: 18px; color: ${color}; } .top img { max-height: 46px; max-width: 160px; }
+        h1 { font-size: 20px; margin: 16px 0 4px; } h2 { font-size: 13px; color: ${color}; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+        table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; } th { width: 34%; background: #f1f5f9; }
+        .clause { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; line-height: 1.55; white-space: pre-wrap; }
+        .sigs { display: flex; gap: 12px; margin-top: 12px; } .sig { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; min-height: 120px; }
+        .sig img, .sig .blank { max-width: 100%; height: 90px; object-fit: contain; display: block; } .sig small { color: #475569; display: block; }
+        .foot { margin-top: 18px; font-size: 10px; color: #64748b; line-height: 1.45; }
+        .print-bar { position: sticky; top: 0; background: #0f172a; color: #fff; padding: 10px; text-align: center; } .print-bar button { margin-left: 8px; }
+        @media print { .print-bar { display: none; } }
+      </style></head><body>
+        <div class="top"><div>${d.agent?.logo ? `<img src="${esc(d.agent.logo)}" alt=""><br>` : ""}<b>${esc(who)}</b></div><div style="text-align:right;">${esc([d.agent?.name && d.agent?.agency ? d.agent.name : "", d.agent?.phone, d.agent?.email].filter(Boolean).join(" · "))}</div></div>
+        <h1>${esc(T.title)}</h1>
+        <div>En ${esc(d.place || "________")}, a ${esc(dateTxt(d.signedAt))}</div>
+        <h2>Inmueble</h2><table>${row("Dirección", d.property.address)}${row("Municipio", d.property.municipio)}${row("Referencia catastral", d.property.rc)}</table>
+        ${groups}
+        <h2>Condiciones pactadas</h2><div class="clause">${esc(d.clause)}</div>
+        <div class="sigs">${sigs}</div>
+        <div class="foot">Documento firmado electrónicamente en un dispositivo del agente el ${esc(new Date(d.signedAt).toLocaleString("es-ES"))}. Plantilla orientativa generada con Viviendia: no sustituye el asesoramiento jurídico. Protección de datos: ${esc(who)} trata estos datos para gestionar la operación${d.agent?.email ? `; puedes ejercer tus derechos escribiendo a ${esc(d.agent.email)}` : ""}.</div>
+      </body></html>`;
+    }
+    function printDoc(d) {
+      const win = window.open("", "_blank");
+      if (!win) { showToast("Permite las ventanas emergentes para ver el documento"); return; }
+      win.document.open();
+      win.document.write(docHtml(d).replace("<body>", `<body><div class="print-bar">${esc((DOC_TYPES[d.type] || {}).title || "Documento")}<button type="button" onclick="window.print()">🖨️ Imprimir o guardar en PDF</button></div>`));
+      win.document.close();
+    }
+    function chooseDocument(pre = {}, back) {
+      const box = openModal(`${head("📑 Documentos", "Plantillas que se rellenan solas y se firman en la pantalla")}
+        <div class="pro-body"><div class="pro-card">
+          <div class="doc-choices">${Object.entries(DOC_TYPES).map(([k, T]) => `<button type="button" class="doc-choice" data-doc="${k}"><span>${T.icon}</span><b>${esc(T.title)}</b></button>`).join("")}
+            <button type="button" class="doc-choice" data-doc="hoja"><span>✍️</span><b>Hoja de visita</b></button></div>
+          <div class="pro-note" style="margin-top:10px;">⚖️ Son plantillas orientativas. Antes de usarlas con clientes, pide a tu asesor legal que revise los textos; puedes adaptarlos y se recordarán.</div>
+          ${back ? `<div style="margin-top:10px;"><button type="button" class="pro-btn ghost" data-doc-back>Volver</button></div>` : ""}
+        </div></div>`);
+      $("[data-doc-back]", box)?.addEventListener("click", back);
+      $$("[data-doc]", box).forEach((b) => b.addEventListener("click", () => (b.dataset.doc === "hoja" ? openVisitSheet(pre, back) : openDocument(b.dataset.doc, pre, back))));
+    }
+    function openDocument(type, pre = {}, back) {
+      const T = DOC_TYPES[type];
+      if (!T) return;
+      const ag = getAgent();
+      const free = currentPlan() === "free";
+      const who = !free && (ag.agency || ag.name) ? ag.agency || ag.name : "la agencia";
+      const prop = cache.props.find((p) => p.id === pre.property_id) || {};
+      const buyer = cache.buyers.find((b) => b.id === pre.buyer_id) || {};
+      const init = { ...T.defaults, owner_name: prop.owner_name || "", owner_phone: prop.owner_phone || "", price: prop.price || "", buyer_name: buyer.name || "", buyer_phone: buyer.phone || "", buyer_email: buyer.email || "" };
+      if (type === "encargo" && +prop.docs?.commission_pct) init.commission_pct = +prop.docs.commission_pct;
+      const clauseKey = `viviendia_doc_clause_${type}_v1`;
+      const savedClause = LS.get(clauseKey, "");
+      const input = (f) => {
+        const [k, label, t = "text", req] = f;
+        if (t === "check") return `<label class="pro-check"><input type="checkbox" name="${k}" ${init[k] ? "checked" : ""}/> ${esc(label)}</label>`;
+        const typ = t === "num" ? "text\" inputmode=\"decimal" : t === "tel" ? "text\" inputmode=\"tel" : t;
+        return `<label class="pro-field">${esc(label)}<input type="${typ}" name="${k}" value="${esc(init[k] ?? "")}" ${req ? "required" : ""} ${/dni/.test(k) ? 'maxlength="12" autocomplete="off"' : ""}/></label>`;
+      };
+      const box = openModal(`${head(`${T.icon} ${T.title}`, "Revisa los datos, adapta el texto si hace falta y firmad en la pantalla")}
+        <div class="pro-body"><form class="pro-card" id="docForm">
+          <h3>Inmueble</h3>
+          <div class="pro-grid2">
+            <label class="pro-field">De tu cartera<select name="property_id"><option value="">— Escribir a mano —</option>${cache.props.map((p) => `<option value="${esc(p.id)}" ${p.id === prop.id ? "selected" : ""}>${esc(p.address || p.rc || "Inmueble")}</option>`).join("")}</select></label>
+            <label class="pro-field">Lugar de la firma<input name="place" value="${esc(prop.municipio || LS.get("viviendia_doc_place_v1", ""))}" /></label>
+            <label class="pro-field">Dirección<input name="address" value="${esc(prop.address || "")}" required /></label>
+            <label class="pro-field">Referencia catastral<input name="rc" value="${esc(prop.rc || "")}" maxlength="20" /></label>
+          </div>
+          ${T.groups.map(([g, fs]) => `<h3 style="margin-top:10px;">${esc(g)}</h3>${g.startsWith("Comprador") || g === "Parte compradora" ? `<label class="pro-field">Comprador de tu lista<select name="buyer_id"><option value="">— Nuevo —</option>${cache.buyers.map((b) => `<option value="${esc(b.id)}" ${b.id === buyer.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : ""}<div class="pro-grid2">${fs.map(input).join("")}</div>`).join("")}
+          <label class="pro-field" style="margin-top:10px;">Condiciones pactadas<textarea name="clause" rows="7"></textarea></label>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm ghost" data-regen>↺ Volver al texto de la plantilla</button><span class="pro-muted" data-clause-note></span></div>
+          <div class="pro-muted">El texto se rellena con los datos de arriba. Si lo cambias, se recordará tu versión para la próxima vez. Plantilla orientativa: que la revise tu asesor legal.</div>
+          <label class="pro-check" style="margin-top:8px;"><input type="checkbox" name="consent" required /> Las partes aceptan que ${esc(who)} trate sus datos para gestionar esta operación</label>
+          <div class="hv-sigs ${T.sigs.length > 2 ? "three" : ""}">${T.sigs.map(([k, label, req]) => `<div><div class="hv-sig-head"><b>${esc(label)}</b>${req ? "" : ' <span class="pro-muted">(opcional)</span>'}<button type="button" class="pro-btn sm ghost" data-clr="${k}">Borrar</button></div><canvas class="hv-pad" data-pad="${k}"></canvas></div>`).join("")}</div>
+          <div class="of-item-actions" style="margin-top:10px;"><button type="submit" class="pro-btn primary">✅ Firmar y guardar</button>${back ? `<button type="button" class="pro-btn ghost" data-doc-back>Volver</button>` : ""}</div>
+        </form></div>`);
+      const form = $("#docForm", box);
+      const pads = {};
+      T.sigs.forEach(([k]) => { pads[k] = signaturePad($(`[data-pad="${k}"]`, box)); });
+      $$("[data-clr]", box).forEach((b) => b.addEventListener("click", () => pads[b.dataset.clr].clear()));
+      $("[data-doc-back]", box)?.addEventListener("click", back);
+      const values = () => {
+        const v = {};
+        T.groups.forEach(([, fs]) => fs.forEach(([k, , t]) => { const el = form.elements[k]; v[k] = t === "check" ? !!el.checked : t === "num" ? (num(el.value) ?? "") : String(el.value || "").trim(); }));
+        ["owner_dni", "buyer_dni"].forEach((k) => { if (v[k]) v[k] = v[k].toUpperCase(); });
+        return v;
+      };
+      let edited = !!savedClause;
+      const ta = form.elements.clause;
+      const note = $("[data-clause-note]", box);
+      const regen = () => { ta.value = T.clause(values(), who); edited = false; note.textContent = ""; };
+      if (savedClause) { ta.value = savedClause; note.textContent = "Usando tu versión del texto"; } else regen();
+      ta.addEventListener("input", () => { edited = true; note.textContent = "Texto modificado a mano"; });
+      $("[data-regen]", box).addEventListener("click", () => { LS.set(clauseKey, ""); regen(); });
+      form.addEventListener("input", (e) => { if (e.target !== ta && !edited) ta.value = T.clause(values(), who); });
+      form.addEventListener("change", (e) => { if (e.target !== ta && !edited) ta.value = T.clause(values(), who); });
+      form.elements.property_id.addEventListener("change", (e) => {
+        const p = cache.props.find((x) => x.id === e.target.value);
+        if (!p) return;
+        form.elements.address.value = p.address || ""; form.elements.rc.value = p.rc || "";
+        if (p.municipio) form.elements.place.value = p.municipio;
+        if (form.elements.owner_name && p.owner_name) form.elements.owner_name.value = p.owner_name;
+        if (form.elements.owner_phone && p.owner_phone) form.elements.owner_phone.value = p.owner_phone;
+        if (form.elements.price && p.price) form.elements.price.value = p.price;
+        if (!edited) ta.value = T.clause(values(), who);
+      });
+      form.elements.buyer_id?.addEventListener("change", (e) => {
+        const b = cache.buyers.find((x) => x.id === e.target.value);
+        if (!b) return;
+        form.elements.buyer_name.value = b.name || "";
+        if (form.elements.buyer_phone) form.elements.buyer_phone.value = b.phone || "";
+        if (form.elements.buyer_email) form.elements.buyer_email.value = b.email || "";
+        if (!edited) ta.value = T.clause(values(), who);
+      });
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const missing = T.sigs.find(([k, label, req]) => req && pads[k].isEmpty());
+        if (missing) { showToast(`Falta: ${missing[1].toLowerCase()}`); return; }
+        const f = new FormData(form);
+        const v = values();
+        const clause = String(f.get("clause") || "").trim();
+        LS.set(clauseKey, edited ? clause : "");
+        LS.set("viviendia_doc_place_v1", f.get("place") || "");
+        const pid = f.get("property_id") || null;
+        const p = cache.props.find((x) => x.id === pid) || {};
+        const sigs = {};
+        T.sigs.forEach(([k]) => { sigs[k] = pads[k].toDataURL(); });
+        const doc = {
+          v: 1, type, signedAt: new Date().toISOString(), place: f.get("place") || "", clause, values: v,
+          property: { address: f.get("address"), municipio: p.municipio || "", rc: String(f.get("rc") || "").toUpperCase() },
+          agent: !free && ag.show !== false ? { name: ag.name, agency: ag.agency, phone: ag.phone, email: ag.email, color: ag.color, logo: ag.logo && ag.logo.length < 120000 ? ag.logo : "" } : null,
+          sigs
+        };
+        const party = v.buyer_name || v.owner_name || "";
+        try {
+          await Store.save("crm_events", { kind: "documento", at: doc.signedAt, done: true, property_id: pid, buyer_id: f.get("buyer_id") || null,
+            title: `${T.short} firmado${party ? ` · ${party}` : ""}`, text: doc.property.address, doc, duration: null });
+          // El documento actualiza la cartera: encargo → «Encargo firmado» con sus honorarios; reserva y arras → «Reservado»
+          if (p.id) {
+            const to = type === "encargo" ? (["captacion"].includes(p.status) ? "encargo" : p.status) : (["vendido"].includes(p.status) ? p.status : "reservado");
+            const upd = { ...p, status: to, docs: { ...(p.docs || {}) } };
+            if (type === "encargo") { upd.docs.commission_pct = +v.commission_pct || null; if (+v.price) upd.price = +v.price; if (v.owner_name) upd.owner_name = v.owner_name; if (v.owner_phone) upd.owner_phone = v.owner_phone; }
+            if (type !== "encargo" && +v.price) upd.docs.sale_price = +v.price;
+            await Store.save("crm_properties", upd);
+            if (to !== p.status) await logEvent({ kind: "estado", property_id: p.id, title: `Estado: ${statusLabel(p.status)} → ${statusLabel(to)}` });
+          }
+          showToast(`${T.icon} ${T.short} guardado en el historial`);
+        } catch (err) { showToast(`No se pudo guardar: ${err.message || err}`); return; }
+        await refreshData();
+        printDoc(doc);
+        if (back) back(); else closeModal();
+      });
+    }
+
     async function refreshData() {
       const [props, buyers, leads, events] = await Promise.all([
         Store.list("crm_properties").catch(() => []),
@@ -1329,6 +1537,7 @@
           <button type="button" class="of-tab" data-oft="compradores">Compradores</button>
           <button type="button" class="of-tab" data-oft="contactos">Contactos web</button>
           <button type="button" class="of-tab" data-oft="estadisticas">Estadísticas</button>
+          <button type="button" class="of-tab" data-oft="agencia">Agencia</button>
           <button type="button" class="of-tab" data-oft="herramientas">Herramientas</button>
           <button type="button" class="of-tab" data-oft="plan">Mi marca y plan</button>
         </div>
@@ -1349,13 +1558,13 @@
         if (n) b.insertAdjacentHTML("beforeend", `<span class="badge">${n}</span>`);
       });
       const body = $("#ofBody", box);
-      const gated = { agenda: "Agenda y visitas", cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación", estadisticas: "Estadísticas de tu actividad" };
+      const gated = { agenda: "Agenda y visitas", cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación", estadisticas: "Estadísticas de tu actividad", agencia: "Panel de agencia" };
       if (gated[officeTab] && currentPlan() === "free") {
         body.innerHTML = `<div class="pro-card"><h3>🔒 ${esc(gated[officeTab])}</h3><p class="pro-muted" style="margin:0;">Disponible en el plan Pro.</p><div><button type="button" class="pro-btn primary" data-oft-go="plan">Ver planes</button></div></div>`;
         $("[data-oft-go]", body)?.addEventListener("click", () => { officeTab = "plan"; renderTab(box); });
         return;
       }
-      ({ resumen: renderResumen, agenda: renderAgenda, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan, estadisticas: renderEstadisticas }[officeTab] || renderResumen)(body, box);
+      ({ resumen: renderResumen, agenda: renderAgenda, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan, estadisticas: renderEstadisticas, agencia: renderAgencia }[officeTab] || renderResumen)(body, box);
     }
 
     function renderResumen(body, box) {
@@ -1378,6 +1587,7 @@
           <div class="of-item-actions">
             ${state.catastro ? `<button type="button" class="pro-btn" data-act="save">💼 Guardar la parcela abierta</button><button type="button" class="pro-btn" data-act="report">📄 Informe de la parcela abierta</button>` : ""}
             <button type="button" class="pro-btn" data-act="hoja">✍️ Hoja de visita</button>
+            <button type="button" class="pro-btn" data-act="docs">📑 Encargo, reserva o arras</button>
             <button type="button" class="pro-btn" data-act="buyer">➕ Nuevo comprador</button>
             <button type="button" class="pro-btn" data-act="prospect">🎯 Prospección en el mapa</button>
             <button type="button" class="pro-btn" data-act="calc">🧮 Calculadoras</button>
@@ -1395,6 +1605,7 @@
         else if (a === "calc") window.VVPro.openCalculators();
         else if (a === "agenda") { officeTab = "agenda"; renderTab(box); }
         else if (a === "hoja") openVisitSheet({});
+        else if (a === "docs") chooseDocument({});
       }));
     }
 
@@ -1418,11 +1629,12 @@
             </div>
             ${p.owner_name || p.owner_phone ? `<div class="of-item-meta">👤 ${esc(p.owner_name || "")} ${p.owner_phone ? `· <a href="tel:${esc(tel(p.owner_phone))}">${esc(p.owner_phone)}</a>` : ""}</div>` : ""}
             ${p.notes ? `<div class="of-item-meta">📝 ${esc(p.notes)}</div>` : ""}
-            <div class="of-item-meta">📂 Documentos: ${Object.values(p.docs || {}).filter(Boolean).length}/${DOCS.length} · actualizado ${esc(fmtDate(p.updated_at))}</div>
+            <div class="of-item-meta">📂 Documentos: ${DOCS.filter(([k]) => p.docs?.[k]).length}/${DOCS.length}${+p.docs?.commission_pct ? ` · honorarios ${String(p.docs.commission_pct).replace(".", ",")} %` : ""} · actualizado ${esc(fmtDate(p.updated_at))}</div>
             <div class="of-item-actions">
               <select class="pro-input" data-st style="max-width:170px;min-height:30px;padding:4px 8px;font-size:0.76rem;">${STATUS.map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               ${Number.isFinite(+p.lat) && p.lat ? `<button type="button" class="pro-btn sm" data-go>📍 Mapa</button><button type="button" class="pro-btn sm" data-rep>📄 Informe</button><button type="button" class="pro-btn sm" data-share>📤 Compartir</button>` : ""}
               <button type="button" class="pro-btn sm ghost" data-hv-p>✍️ Hoja de visita</button>
+              <button type="button" class="pro-btn sm ghost" data-doc-p>📑 Documentos</button>
               <button type="button" class="pro-btn sm ghost" data-hist-btn>🕘 Historial (${cache.events.filter((e) => e.property_id === p.id).length})</button>
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
@@ -1445,6 +1657,7 @@
         });
         $("[data-hist-btn]", el)?.addEventListener("click", () => toggleHistory(el, (x) => x.property_id === p.id, rerender, body, { property_id: p.id }));
         $("[data-hv-p]", el)?.addEventListener("click", () => openVisitSheet({ property_id: p.id }));
+        $("[data-doc-p]", el)?.addEventListener("click", () => chooseDocument({ property_id: p.id }));
         $("[data-go]", el)?.addEventListener("click", () => goToParcel(p.lat, p.lng, p.rc));
         $("[data-rep]", el)?.addEventListener("click", async () => { await goToParcel(p.lat, p.lng, p.rc); if (await waitForFicha(p.rc)) window.VVPro.openReport(); else showToast("No se pudo cargar la ficha del Catastro"); });
         $("[data-share]", el)?.addEventListener("click", async () => {
@@ -1462,8 +1675,9 @@
       $("#ofPropForm", body).addEventListener("submit", async (e) => {
         e.preventDefault();
         const f = new FormData(e.target);
-        const docs = {};
+        const docs = { ...(p.docs || {}) };
         $$("[data-pdoc]", body).forEach((c) => { docs[c.dataset.pdoc] = c.checked; });
+        docs.commission_pct = num(f.get("commission_pct")) || null;
         try {
           const saved = await Store.save("crm_properties", { ...p, address: f.get("address"), municipio: f.get("municipio"), rc: String(f.get("rc") || "").toUpperCase().trim(),
             status: f.get("status"), price: num(f.get("price")), sup: num(f.get("sup")), owner_name: f.get("owner_name"), owner_phone: f.get("owner_phone"), notes: f.get("notes"), docs });
@@ -1599,6 +1813,101 @@
         </div>
         <div class="pro-card" style="margin-top:10px;"><h3>Fichas más vistas</h3>
           ${top.length ? top.map((s) => `<div class="pro-row"><span>${esc(s.title || "Inmueble")}</span><strong>${esc(fmtInt(s.views || 0))} aperturas</strong></div>`).join("") : `<div class="pro-muted">Cuando compartas fichas con enlace corto (con la sesión iniciada) verás aquí cuántas veces se abren.</div>`}
+        </div>
+        <div class="pro-card" style="margin-top:10px;" id="cmCard"></div>`;
+      renderCommissions($("#cmCard", body));
+    }
+
+    // ---------- previsión de comisiones ----------
+    const CM_PROB_DEFAULT = { captacion: 10, encargo: 30, en_venta: 45, reservado: 85 };
+    function commissionRows(props) {
+      const prob = { ...CM_PROB_DEFAULT, ...LS.get("viviendia_cm_prob_v1", {}) };
+      const defPct = +LS.get("viviendia_cm_default_pct_v1", 3) || 3;
+      const year = new Date().getFullYear();
+      const fee = (p) => { const base = +p.docs?.sale_price || +p.price || 0; const pct = +p.docs?.commission_pct || defPct; return { base, pct, fee: base * pct / 100 }; };
+      const rows = ["captacion", "encargo", "en_venta", "reservado"].map((st) => {
+        const list = props.filter((p) => p.status === st);
+        const pot = list.reduce((a, p) => a + fee(p).fee, 0);
+        return { st, n: list.length, pot, prob: +prob[st] || 0, exp: pot * (+prob[st] || 0) / 100, noPrice: list.filter((p) => !fee(p).base).length };
+      });
+      const sold = props.filter((p) => p.status === "vendido" && new Date(p.updated_at || p.created_at || Date.now()).getFullYear() === year);
+      const won = sold.reduce((a, p) => a + fee(p).fee, 0);
+      return { rows, won, soldN: sold.length, defPct, prob, expected: rows.reduce((a, r) => a + r.exp, 0) };
+    }
+    function renderCommissions(card) {
+      if (!card) return;
+      const mine = cache.props.filter((p) => !p.owner_id || !VV.user || p.owner_id === VV.user.id);
+      const c = commissionRows(mine);
+      const maxPot = Math.max(1, ...c.rows.map((r) => r.pot));
+      card.innerHTML = `<h3>💶 Previsión de comisiones</h3>
+        <div class="of-kpis st-kpis">
+          <div class="of-kpi"><b>${esc(eur(c.expected))}</b><span>Previsión ponderada de tu cartera</span><small class="pro-muted">honorarios × probabilidad de cierre</small></div>
+          <div class="of-kpi"><b>${esc(eur(c.won))}</b><span>Cobradas en ${new Date().getFullYear()}</span><small class="pro-muted">${c.soldN} inmuebles vendidos</small></div>
+          <div class="of-kpi"><b>${esc(eur(c.rows.reduce((a, r) => a + r.pot, 0)))}</b><span>Si se vendiera todo</span><small class="pro-muted">sin ponderar</small></div>
+        </div>
+        <div style="overflow-x:auto;margin-top:10px;"><table class="pro-table" style="width:100%;"><thead><tr><th>Estado</th><th class="n">Inmuebles</th><th class="n">Honorarios</th><th class="n">Prob. de cierre</th><th class="n">Previsión</th></tr></thead><tbody>
+          ${c.rows.map((r) => `<tr><td>${esc(statusLabel(r.st))}${r.noPrice ? ` <small class="pro-muted">(${r.noPrice} sin precio)</small>` : ""}<div class="cm-bar"><i style="width:${Math.round(r.pot / maxPot * 100)}%"></i></div></td><td class="n">${r.n}</td><td class="n">${esc(eur(r.pot))}</td><td class="n"><input class="pro-input" data-cm-prob="${r.st}" value="${r.prob}" inputmode="numeric" style="width:64px;min-height:28px;padding:2px 6px;text-align:right;" aria-label="Probabilidad de cierre de ${esc(statusLabel(r.st))} en %" /> %</td><td class="n"><strong>${esc(eur(r.exp))}</strong></td></tr>`).join("")}
+        </tbody></table></div>
+        <div class="of-item-actions" style="margin-top:8px;"><label class="pro-field" style="max-width:220px;">Honorarios por defecto (%)<input class="pro-input" id="cmDefPct" value="${esc(String(c.defPct).replace(".", ","))}" inputmode="decimal" /></label></div>
+        <div class="pro-muted" style="font-size:.75rem;">Se usa el precio de cada inmueble (o el precio de la reserva o las arras, si las has firmado) y sus honorarios; si no tiene, el porcentaje por defecto. Las probabilidades son tuyas: ajústalas a tu experiencia.</div>`;
+      $$("[data-cm-prob]", card).forEach((i) => i.addEventListener("change", () => {
+        const pr = LS.get("viviendia_cm_prob_v1", {});
+        pr[i.dataset.cmProb] = Math.max(0, Math.min(100, num(i.value) || 0));
+        LS.set("viviendia_cm_prob_v1", pr);
+        renderCommissions(card);
+      }));
+      $("#cmDefPct", card).addEventListener("change", (e) => { LS.set("viviendia_cm_default_pct_v1", num(e.target.value) || 3); renderCommissions(card); });
+    }
+
+    // ---------- panel del responsable de agencia ----------
+    async function renderAgencia(body, box) {
+      if (!useRemote()) {
+        body.innerHTML = `<div class="pro-card"><h3>🏢 Panel de agencia</h3><p class="pro-muted" style="margin:0;">Inicia sesión y crea tu agencia en <strong>Mi marca y plan</strong>. Tus agentes se unen con el código de invitación y aquí verás la actividad de cada uno.</p><div style="margin-top:8px;"><button type="button" class="pro-btn primary" data-ag-plan>Ir a Mi marca y plan</button></div></div>`;
+        $("[data-ag-plan]", body).addEventListener("click", () => { officeTab = "plan"; renderTab(box); });
+        return;
+      }
+      body.innerHTML = `<div class="of-empty">Cargando la agencia…</div>`;
+      const { data: members, error } = await VV.sb.rpc("agency_members_info");
+      if (error || !members?.length) {
+        body.innerHTML = `<div class="pro-card"><h3>🏢 Panel de agencia</h3><p class="pro-muted" style="margin:0;">${error ? "No se pudo cargar la agencia. Si acabas de actualizar, ejecuta de nuevo <code>supabase/schema_pro.sql</code> en Supabase." : "Aún no perteneces a ninguna agencia. Créala en <strong>Mi marca y plan</strong> e invita a tus agentes con el código."}</p><div style="margin-top:8px;"><button type="button" class="pro-btn" data-ag-plan>Ir a Mi marca y plan</button></div></div>`;
+        $("[data-ag-plan]", body).addEventListener("click", () => { officeTab = "plan"; renderTab(box); });
+        return;
+      }
+      const me = members.find((m) => m.user_id === VV.user.id);
+      const since = Date.now() - 30 * 86400000;
+      const recent = (d) => new Date(d || 0).getTime() >= since;
+      const rows = members.map((m) => {
+        const props = cache.props.filter((p) => p.owner_id === m.user_id);
+        const evs = cache.events.filter((e) => e.owner_id === m.user_id);
+        const cm = commissionRows(props);
+        return {
+          m, active: props.filter((p) => !["vendido", "descartado"].includes(p.status)).length,
+          encargos: evs.filter((e) => e.kind === "estado" && /→\s*Encargo/i.test(e.title || "") && recent(e.at || e.created_at)).length + evs.filter((e) => e.kind === "documento" && e.doc?.type === "encargo" && recent(e.at)).length,
+          visitas: evs.filter((e) => e.kind === "visita" && e.done && recent(e.at)).length,
+          docs: evs.filter((e) => (e.kind === "hoja" || e.kind === "documento") && recent(e.at || e.created_at)).length,
+          buyers: cache.buyers.filter((b) => b.owner_id === m.user_id).length,
+          sold: props.filter((p) => p.status === "vendido" && recent(p.updated_at)).length,
+          expected: cm.expected
+        };
+      });
+      const tot = (k) => rows.reduce((a, r) => a + r[k], 0);
+      const isOwner = me?.role === "owner";
+      body.innerHTML = `
+        <div class="pro-card"><h3>🏢 Tu agencia · últimos 30 días</h3>
+          <div class="of-kpis st-kpis">
+            <div class="of-kpi"><b>${members.length}</b><span>Agentes</span></div>
+            <div class="of-kpi"><b>${tot("active")}</b><span>Inmuebles activos</span></div>
+            <div class="of-kpi"><b>${tot("visitas")}</b><span>Visitas hechas</span></div>
+            <div class="of-kpi"><b>${tot("encargos")}</b><span>Encargos nuevos</span></div>
+            <div class="of-kpi"><b>${tot("sold")}</b><span>Vendidos</span></div>
+            <div class="of-kpi"><b>${esc(eur(tot("expected")))}</b><span>Previsión de comisiones</span></div>
+          </div>
+        </div>
+        <div class="pro-card" style="margin-top:10px;overflow-x:auto;"><h3>Actividad por agente</h3>
+          <table class="pro-table" style="width:100%;"><thead><tr><th>Agente</th><th class="n">Activos</th><th class="n">Compradores</th><th class="n">Visitas</th><th class="n">Encargos</th><th class="n">Documentos</th><th class="n">Vendidos</th><th class="n">Previsión</th></tr></thead><tbody>
+            ${rows.sort((a, b) => b.expected - a.expected).map((r) => `<tr><td><b>${esc(r.m.name)}</b>${r.m.role === "owner" ? ' <small class="pro-muted">(responsable)</small>' : ""}${r.m.user_id === VV.user.id ? ' <small class="pro-muted">· tú</small>' : ""}${r.m.email ? `<br><small class="pro-muted">${esc(r.m.email)}</small>` : ""}</td><td class="n">${r.active}</td><td class="n">${r.buyers}</td><td class="n">${r.visitas}</td><td class="n">${r.encargos}</td><td class="n">${r.docs}</td><td class="n">${r.sold}</td><td class="n">${esc(eur(r.expected))}</td></tr>`).join("")}
+          </tbody></table>
+          <div class="pro-muted" style="font-size:.75rem;margin-top:6px;">Cada agente pone su nombre en <strong>Mi marca y plan</strong>. Se cuenta lo que cada uno guarda en su cartera, agenda e historial; los contactos del widget son privados de cada agente.${isOwner ? "" : " Como agente ves los mismos datos que el resto de la agencia."}</div>
         </div>`;
     }
 

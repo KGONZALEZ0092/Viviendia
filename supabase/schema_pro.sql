@@ -181,7 +181,8 @@ begin
     new.agency_id := (select agency_id from agency_members where user_id = new.owner_id limit 1);
   else
     new.owner_id := old.owner_id;
-    new.agency_id := old.agency_id;
+    -- La agencia no se cambia a mano; si no tenía, se pone la del dueño (al entrar en una agencia)
+    new.agency_id := coalesce(old.agency_id, (select agency_id from agency_members where user_id = old.owner_id limit 1));
     new.created_at := old.created_at;
   end if;
   new.updated_at := now();
@@ -429,3 +430,34 @@ create policy "analytics insert" on public.analytics_events for insert to anon, 
 grant insert on public.analytics_events to anon, authenticated;
 -- Ejemplo de consulta (SQL Editor):
 --   select name, detail, count(*) from analytics_events where at > now() - interval '30 days' group by 1, 2 order by 3 desc;
+
+-- =====================================================================
+-- 13. Panel del responsable de agencia
+-- =====================================================================
+-- Nombres de los compañeros de agencia (solo nombre y email de contacto de su perfil de agente)
+create or replace function public.agency_members_info()
+returns table (user_id uuid, role text, name text, email text)
+language sql stable security definer set search_path = public as $$
+  select m.user_id, m.role, coalesce(nullif(p.name, ''), 'Agente sin nombre'), coalesce(p.email, '')
+  from agency_members m left join agent_profiles p on p.user_id = m.user_id
+  where m.agency_id in (select my_agency_ids())
+$$;
+revoke all on function public.agency_members_info() from public, anon;
+grant execute on function public.agency_members_info() to authenticated;
+
+-- Al entrar en una agencia, lo que el agente ya tenía en su cartera pasa a verse en la agencia
+create or replace function public.agency_member_backfill()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update crm_properties set agency_id = new.agency_id where owner_id = new.user_id and agency_id is null;
+  update crm_buyers     set agency_id = new.agency_id where owner_id = new.user_id and agency_id is null;
+  update crm_events     set agency_id = new.agency_id where owner_id = new.user_id and agency_id is null;
+  return new;
+end $$;
+drop trigger if exists agency_members_backfill on public.agency_members;
+create trigger agency_members_backfill after insert on public.agency_members
+  for each row execute function public.agency_member_backfill();
+-- Y una vez para los que ya estaban en una agencia antes de este cambio
+update public.crm_properties t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
+update public.crm_buyers     t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
+update public.crm_events     t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
