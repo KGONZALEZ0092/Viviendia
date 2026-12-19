@@ -4869,7 +4869,11 @@
         const failed = buckets.failed || new Set();
         ["transport", "education", "health", "shops", "food", "parks"].forEach((k) => buckets[k].sort((a, b) => a.dist - b.dist));
         const cnt = (k) => (failed.has(k) ? "?" : buckets[k].length >= WALK_CAP ? `${WALK_CAP}+` : String(buckets[k].length));
-        const near1 = (k, none) => (failed.has(k) ? "No disponible ahora mismo" : buckets[k][0] ? `${buckets[k][0].name} · ${formatWalkDist(buckets[k][0].dist)}` : none);
+        const far = buckets.far || {};
+        const near1 = (k, none) => (failed.has(k) ? "No disponible ahora mismo"
+          : buckets[k][0] ? `${buckets[k][0].name} · ${formatWalkDist(buckets[k][0].dist)}`
+          : far[k] ? `Más cercano: ${far[k].name} · ${formatWalkDist(far[k].dist)}`
+          : none);
 
         const totalServices =
           buckets.transport.length +
@@ -4881,12 +4885,12 @@
 
 
         const cardsData = [
-          { icon: "🚌", title: "Transporte", count: cnt("transport"), nearest: near1("transport", "Sin paradas ni estaciones registradas a <600 m") },
-          { icon: "🎓", title: "Educación", count: cnt("education"), nearest: near1("education", "Sin centros registrados a <600 m") },
-          { icon: "🏥", title: "Salud / Farmacia", count: cnt("health"), nearest: near1("health", "Sin centros registrados a <600 m") },
-          { icon: "🛒", title: "Supermercados", count: cnt("shops"), nearest: near1("shops", "Sin supermercados registrados a <600 m") },
-          { icon: "🍽️", title: "Restauración", count: cnt("food"), nearest: near1("food", "Sin locales registrados a <600 m") },
-          { icon: "🌳", title: "Parques", count: cnt("parks"), nearest: near1("parks", "Sin parques registrados a <600 m") }
+          { icon: "🚌", title: "Transporte", count: cnt("transport"), nearest: near1("transport", "Ninguna parada ni estación a menos de 10 km") },
+          { icon: "🎓", title: "Educación", count: cnt("education"), nearest: near1("education", "Ninguno a menos de 10 km") },
+          { icon: "🏥", title: "Salud / Farmacia", count: cnt("health"), nearest: near1("health", "Ninguno a menos de 10 km") },
+          { icon: "🛒", title: "Supermercados", count: cnt("shops"), nearest: near1("shops", "Ninguno a menos de 10 km") },
+          { icon: "🍽️", title: "Restauración", count: cnt("food"), nearest: near1("food", "Ninguno a menos de 10 km") },
+          { icon: "🌳", title: "Parques", count: cnt("parks"), nearest: near1("parks", "Ninguno a menos de 10 km") }
         ];
         const allFailed = failed.size === 6;
         if (walkBadge) walkBadge.textContent = allFailed ? "No disponible" : totalServices > 0 ? `${totalServices}${totalServices >= WALK_CAP ? "+" : ""} lugares` : "Radio 600 m";
@@ -4894,7 +4898,7 @@
         if (walkSummary) {
           walkSummary.textContent = allFailed
             ? "El servicio de lugares (ArcGIS) no responde ahora mismo: no se puede calcular el entorno."
-            : `Orientativo: lugares registrados en ArcGIS a menos de 600 m (máx. ${WALK_CAP} por categoría, «${WALK_CAP}+» indica que hay más). Distancias en línea recta.`;
+            : `Orientativo: lugares registrados en ArcGIS a menos de 600 m (máx. ${WALK_CAP} por categoría, «${WALK_CAP}+» indica que hay más). Si no hay ninguno, se indica el más cercano hasta 10 km. Distancias en línea recta.`;
         }
 
         if (walkGrid) {
@@ -4993,7 +4997,7 @@
         if (walkSummary) walkSummary.textContent = "Analizando transporte, colegios, salud y comercio en un radio de 600 m...";
 
         const ctrl = new AbortController();
-        const hardTimeout = setTimeout(() => ctrl.abort(), 9000);
+        const hardTimeout = setTimeout(() => ctrl.abort(), 15000);
 
         const buckets = {
           transport: [],
@@ -5051,6 +5055,14 @@
           });
           townhallList = ok(townhallList);
           highwayList = ok(highwayList);
+
+          // Lo que no está a menos de 600 m: el más cercano en 10 km
+          const FAR = { transport: ["Bus Station,Metro Station,Light Rail Station,Train Station", "Parada de transporte"], education: ["School,College,University", "Centro educativo"],
+            health: ["Hospital,Medical Clinic,Pharmacy", "Salud / Farmacia"], shops: ["Supermarket,Grocery", "Supermercado"], food: ["Restaurant,Coffee Shop,Bar or Pub", "Restauración"], parks: ["Park,Garden", "Parque"] };
+          const emptyKeys = Object.keys(FAR).filter((k) => !failed.has(k) && !buckets[k].length);
+          const farLists = await Promise.all(emptyKeys.map((k) => q(FAR[k][0], 5, 10000)));
+          buckets.far = {};
+          emptyKeys.forEach((k, i) => { const f = farLists[i]?.[0]; if (f) buckets.far[k] = { dist: f.dist, name: f.name || FAR[k][1] }; });
 
           if (townhallList[0]) {
             nearestTownhall = { dist: townhallList[0].dist, name: townhallList[0].name || `Centro / Ayuntamiento (${cityName || "local"})` };
@@ -7841,14 +7853,14 @@
       // ---------- Servicios cercanos (OpenStreetMap, Overpass) ----------
       const OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
       const POI_CATS = [
-        { key: "edu", label: "Colegios", icon: "🎓", color: "#a855f7", r: 1500, test: (t) => /^(school|kindergarten)$/.test(t.amenity) },
-        { key: "uni", label: "Universidad / FP", icon: "🏫", color: "#7c3aed", r: 3000, test: (t) => /^(college|university)$/.test(t.amenity) },
-        { key: "salud", label: "Salud", icon: "🏥", color: "#ef4444", r: 2000, test: (t) => /^(hospital|clinic|doctors)$/.test(t.amenity) || t.healthcare === "centre" },
-        { key: "farmacia", label: "Farmacias", icon: "💊", color: "#22c55e", r: 1500, test: (t) => t.amenity === "pharmacy" },
-        { key: "tren", label: "Tren / metro / tranvía", icon: "🚆", color: "#0ea5e9", r: 2000, test: (t) => /^(station|halt|tram_stop)$/.test(t.railway) || t.station === "subway" || (t.public_transport === "station" && t.railway) },
-        { key: "bus", label: "Paradas de bus", icon: "🚌", color: "#38bdf8", r: 600, test: (t) => t.highway === "bus_stop" },
-        { key: "super", label: "Supermercados", icon: "🛒", color: "#f59e0b", r: 1500, test: (t) => /^(supermarket|convenience)$/.test(t.shop) },
-        { key: "parque", label: "Parques y deporte", icon: "🌳", color: "#16a34a", r: 1000, test: (t) => /^(park|playground|sports_centre)$/.test(t.leisure) }
+        { key: "edu", label: "Colegios", icon: "🎓", color: "#a855f7", r: 1500, far: 8000, sel: ['nwr[amenity~"^(school|kindergarten)$"]'], test: (t) => /^(school|kindergarten)$/.test(t.amenity) },
+        { key: "uni", label: "Universidad / FP", icon: "🏫", color: "#7c3aed", r: 3000, far: 25000, sel: ['nwr[amenity~"^(college|university)$"]'], test: (t) => /^(college|university)$/.test(t.amenity) },
+        { key: "salud", label: "Salud", icon: "🏥", color: "#ef4444", r: 2000, far: 15000, sel: ['nwr[amenity~"^(hospital|clinic|doctors)$"]', "nwr[healthcare=centre]"], test: (t) => /^(hospital|clinic|doctors)$/.test(t.amenity) || t.healthcare === "centre" },
+        { key: "farmacia", label: "Farmacias", icon: "💊", color: "#22c55e", r: 1500, far: 10000, sel: ["nwr[amenity=pharmacy]"], test: (t) => t.amenity === "pharmacy" },
+        { key: "tren", label: "Tren / metro / tranvía", icon: "🚆", color: "#0ea5e9", r: 2000, far: 30000, sel: ['nwr[railway~"^(station|halt|tram_stop)$"]', "nwr[station=subway]"], test: (t) => /^(station|halt|tram_stop)$/.test(t.railway) || t.station === "subway" || (t.public_transport === "station" && t.railway) },
+        { key: "bus", label: "Paradas de bus", icon: "🚌", color: "#38bdf8", r: 600, far: 8000, sel: ["node[highway=bus_stop]"], test: (t) => t.highway === "bus_stop" },
+        { key: "super", label: "Supermercados", icon: "🛒", color: "#f59e0b", r: 1500, far: 10000, sel: ['nwr[shop~"^(supermarket|convenience)$"]'], test: (t) => /^(supermarket|convenience)$/.test(t.shop) },
+        { key: "parque", label: "Parques y deporte", icon: "🌳", color: "#16a34a", r: 1000, far: 8000, sel: ['nwr[leisure~"^(park|playground|sports_centre)$"]'], test: (t) => /^(park|playground|sports_centre)$/.test(t.leisure) }
       ];
       function overpassQuery(lat, lng) {
         const at = (r) => `(around:${r},${lat.toFixed(5)},${lng.toFixed(5)})`;
@@ -7862,8 +7874,13 @@
           `nwr${at(1000)}[leisure~"^(park|playground|sports_centre)$"];` +
           `);out center tags qt 400;`;
       }
-      async function fetchPois(lat, lng) {
-        const q = encodeURIComponent(overpassQuery(lat, lng));
+      // Para lo que no hay cerca: busca más lejos y se queda con el más próximo
+      function overpassFarQuery(lat, lng, cats) {
+        const parts = cats.flatMap((c) => c.sel.map((sel) => sel.replace(/^(nwr|node)/, `$1(around:${c.far},${lat.toFixed(5)},${lng.toFixed(5)})`) + ";"));
+        return `[out:json][timeout:25];(${parts.join("")});out center tags qt 600;`;
+      }
+      async function fetchPois(lat, lng, query) {
+        const q = encodeURIComponent(query || overpassQuery(lat, lng));
         let lastErr = null;
         for (const base of OVERPASS_URLS) {
           try {
@@ -7908,6 +7925,27 @@
             return { cat, d, lat: p.lat, lng: p.lon, name: t.name || t["name:es"] || t.ref || "" };
           }).filter(Boolean).sort((a, b) => a.d - b.d);
 
+          // Categorías sin nada en el radio: el más cercano, aunque esté más lejos
+          const missing = POI_CATS.filter((c) => !items.some((i) => i.cat === c));
+          const farNearest = new Map();
+          if (missing.length) {
+            try {
+              const far = await fetchPois(lat, lng, overpassFarQuery(lat, lng, missing));
+              if (seq !== entornoSeq) return;
+              (far.elements || []).forEach((e) => {
+                const p = e.center || e;
+                const t = e.tags || {};
+                const cat = missing.find((c) => c.test(t));
+                if (!cat || p.lat == null) return;
+                const d = haversineMeters(lat, lng, p.lat, p.lon);
+                const cur = farNearest.get(cat.key);
+                const it = { cat, d, lat: p.lat, lng: p.lon, name: t.name || t["name:es"] || t.ref || "" };
+                // El más cercano; si dos están casi a la misma distancia, mejor el que tiene nombre
+                if (!cur || d < cur.d - 150 || (d < cur.d + 150 && it.name && !cur.name)) farNearest.set(cat.key, it);
+              });
+            } catch (_) { /* sin la búsqueda ampliada se indica solo el radio */ }
+          }
+
           clearPoiLayer();
           state.poiLayer = L.layerGroup();
           let html = "";
@@ -7915,7 +7953,16 @@
           POI_CATS.forEach((cat) => {
             const its = items.filter((i) => i.cat === cat);
             if (!its.length) {
-              html += afRow(`${cat.icon} ${cat.label}`, `Ninguno a menos de ${fmtDist(cat.r)}`, "na");
+              const f = farNearest.get(cat.key);
+              if (f) {
+                html += afRow(`${cat.icon} ${cat.label}`, `${f.name ? `<strong>${esc(f.name)}</strong> · ` : ""}${esc(fmtDist(f.d))} · el más cercano (ninguno a menos de ${esc(fmtDist(cat.r))})`);
+                report.push([cat.label, `${f.name ? `${f.name} · ` : ""}${fmtDist(f.d)} (el más cercano)`]);
+                L.circleMarker([f.lat, f.lng], { radius: 5, color: "#0f172a", weight: 1, fillColor: cat.color, fillOpacity: 0.95 })
+                  .bindTooltip(`${cat.icon} ${esc(f.name || cat.label)} · ${esc(fmtDist(f.d))}`)
+                  .addTo(state.poiLayer);
+              } else {
+                html += afRow(`${cat.icon} ${cat.label}`, `Ninguno a menos de ${fmtDist(cat.far)}`, "na");
+              }
               return;
             }
             const nearest = its.find((i) => i.name) || its[0];
