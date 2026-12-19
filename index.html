@@ -697,9 +697,9 @@
       border: 1.5px solid #4ade80;
       color: var(--tx-green);
       font-weight: 800;
-      font-size: 11px;
+      font-size: 13.5px;
       letter-spacing: -0.01em;
-      padding: 4px 10px;
+      padding: 5px 12px;
       border-radius: 999px;
       white-space: nowrap;
       cursor: pointer;
@@ -718,6 +718,15 @@
       color: var(--tx-mute);
       box-shadow: 0 3px 10px rgba(0, 0, 0, calc(0.65 * var(--sh-k)));
     }
+
+    .price-pin.fav, .price-pin.fav.seen {
+      background: #be123c;
+      border-color: #fda4af;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, calc(0.6 * var(--sh-k))), 0 0 12px rgba(244, 63, 94, 0.5);
+    }
+    .price-pin.fav::before { content: "♥ "; }
+    .price-pin.fav:hover { background: #e11d48; }
 
     .price-pin.seen:hover {
       background: var(--pin-seen-bg);
@@ -839,6 +848,8 @@
       min-width: 0;
     }
 
+    .btn-arrow-locate.locating svg { animation: vvPulse 0.9s ease-in-out infinite; }
+    @keyframes vvPulse { 50% { opacity: 0.3; transform: scale(0.85); } }
     .btn-arrow-locate {
       width: 36px;
       height: 36px;
@@ -2256,12 +2267,12 @@
       .neon-nav-btn svg { width: 18px; height: 18px; }
       .nav-lbl { font-size: 0.86rem; font-weight: 700; }
       .neon-nav-btn.active { box-shadow: none; }
-      .neon-nav-btn[data-nav="home"] { display: none; }
       .corner-version-tag { display: none; }
 
       /* Mapa en el espacio libre */
       .leaflet-bottom { bottom: 0; }
-      #mainMap, body.search-map-active:not(.mode-data) #mainMap { top: var(--hdr); bottom: 0; left: var(--side); width: auto; height: auto; }
+      #mainMap { top: var(--hdr); bottom: 0; left: 0; width: auto; height: auto; }
+      body.search-map-active:not(.mode-data) #mainMap { top: var(--hdr); bottom: 0; left: var(--side); width: auto; height: auto; }
       body.mode-data #mainMap { top: calc(var(--hdr) + var(--dbar)); left: 0; }
       body.mode-data.ficha-open #mainMap { left: var(--ficha); }
       .map-floating-controls, body.search-map-active:not(.mode-data) .map-floating-controls { top: calc(var(--hdr) + 12px); right: 14px; }
@@ -2269,8 +2280,9 @@
       #toast { top: calc(var(--hdr) + 12px); }
 
       /* ---- Portal: lista de anuncios fija a la izquierda ---- */
-      #portalHomeShell { display: none !important; }
-      body:not(.mode-data) .portal-results, body.search-map-active:not(.mode-data) .portal-results {
+      #portalHomeShell { padding: calc(var(--hdr) + 24px) 24px 24px; }
+      body:not(.search-map-active) .portal-results { display: none !important; }
+      body.search-map-active:not(.mode-data) .portal-results {
         display: flex; flex-direction: column; gap: 10px; position: fixed; z-index: 1300;
         left: 0; top: var(--hdr); bottom: 0; width: var(--side); padding: 16px 18px 12px;
         background: var(--s-2); border: 0; border-right: 1px solid var(--accent-border); border-radius: 0; box-shadow: none;
@@ -3837,13 +3849,14 @@
         renderPortalResults(items);
         items.forEach((item) => {
           const isSeen = seenIds.has(item.id);
+          const isFav = favoriteIds.has(item.id);
           const icon = L.divIcon({
             className: "",
-            html: `<div class="price-pin ${isSeen ? "seen" : ""}" data-pin-id="${esc(item.id)}">${formatPrice(item)}</div>`,
+            html: `<div class="price-pin ${isSeen ? "seen" : ""} ${isFav ? "fav" : ""}" data-pin-id="${esc(item.id)}" title="${isFav ? "En favoritos" : ""}">${formatPrice(item)}</div>`,
             iconSize: null,
-            iconAnchor: [40, 14]
+            iconAnchor: [46, 16]
           });
-          const marker = L.marker([item.lat, item.lng], { icon });
+          const marker = L.marker([item.lat, item.lng], { icon, zIndexOffset: isFav ? 500 : 0 });
           marker.on("click", () => openListingDetail(item.id));
           marker.addTo(listingsLayerGroup);
         });
@@ -3864,7 +3877,7 @@
 
       const IS_DESKTOP = window.matchMedia("(min-width: 1024px)");
       function setSearchMapMode(expanded) {
-        state.searchExpanded = Boolean(expanded) || IS_DESKTOP.matches;
+        state.searchExpanded = Boolean(expanded);
         document.body.classList.toggle("search-map-active", state.searchExpanded);
         syncBottomNavSelection(state.searchExpanded ? "search" : "home");
         renderMapPropertyPins();
@@ -3926,6 +3939,7 @@
           showToast("Guardado en favoritos");
         }
         safeSet("viviendia_fav_ids_v1", [...favoriteIds]);
+        renderMapPropertyPins();
       }
 
       function closeListingDetail(id) {
@@ -4706,7 +4720,10 @@
         // La URL de una parcela de Data (#data=...) no tiene sentido en el portal
         if (location.hash) history.replaceState(null, "", location.pathname + location.search);
         let found = !q;
-        if (q) {
+        if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); }
+        const pinned = portalPinned && portalPinned.text === q ? portalPinned : null;
+        if (pinned) { found = true; mainMap.setView([pinned.lat, pinned.lng], 16, { animate: false }); }
+        else if (q) {
           try {
             const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=es&limit=1&q=${encodeURIComponent(q)}`);
             if (res.ok) {
@@ -8041,7 +8058,7 @@
           document.body.classList.remove("search-map-active");
           syncBottomNavSelection("data");
         } else {
-          const goSearch = IS_DESKTOP.matches || (payload.returnToSearch !== undefined ? Boolean(payload.returnToSearch) : true);
+          const goSearch = payload.returnToSearch !== undefined ? Boolean(payload.returnToSearch) : true;
           state.searchExpanded = goSearch;
           document.body.classList.toggle("search-map-active", goSearch);
           syncBottomNavSelection(goSearch ? "search" : "home");
@@ -8149,9 +8166,33 @@
       }
 
       document.getElementById("btnMapGps")?.addEventListener("click", locateUserGps);
-      document.getElementById("btnArrowLocate")?.addEventListener("click", () => {
-        locateUserGps();
-        setSearchMapMode(true);
+      // Botón de ubicación del buscador: escribe tu dirección en el campo; la búsqueda se lanza con «Buscar»
+      let portalPinned = null;
+      document.getElementById("btnArrowLocate")?.addEventListener("click", (e) => {
+        const btn = e.currentTarget;
+        const inp = document.getElementById("inpPortalQuery");
+        if (!navigator.geolocation) { showToast("Tu navegador no permite obtener la ubicación"); return; }
+        btn.disabled = true; btn.classList.add("locating");
+        const prevPh = inp.placeholder; inp.placeholder = "Obteniendo tu ubicación…";
+        const done = () => { btn.disabled = false; btn.classList.remove("locating"); inp.placeholder = prevPh; };
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          const { latitude: lat, longitude: lng } = pos.coords;
+          let text = "";
+          try {
+            const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es&zoom=18`);
+            const d = r.ok ? await r.json() : null;
+            const a = d?.address || {};
+            const street = [a.road || a.pedestrian || a.footway, a.house_number].filter(Boolean).join(", ");
+            const town = a.city || a.town || a.village || a.municipality || "";
+            text = [street, town].filter(Boolean).join(", ") || d?.display_name || "";
+          } catch (_) {}
+          if (!text) text = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+          inp.value = text;
+          portalPinned = { text, lat, lng };
+          done();
+          inp.focus();
+          showToast("Ubicación añadida. Pulsa «Buscar» para ver los anuncios");
+        }, () => { done(); showToast("No se pudo obtener tu ubicación (revisa los permisos)"); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
       });
 
       // =====================================================================
@@ -8248,7 +8289,7 @@
 
       // ===== Escritorio: lista del portal siempre visible y el mapa se ajusta a su hueco =====
       function syncDesktopLayout() {
-        if (IS_DESKTOP.matches && state.mode !== "data" && !state.searchExpanded) setSearchMapMode(true);
+        mainMap.invalidateSize({ animate: false, pan: false });
       }
       IS_DESKTOP.addEventListener?.("change", syncDesktopLayout);
       syncDesktopLayout();
