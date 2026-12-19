@@ -1,52 +1,25 @@
-const CACHE_NAME = "catastrovalor-alella-v2";
-const APP_SHELL = [
-  "./",
-  "./index.html",
-  "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png"
-];
+// Viviendia: funciona como app instalada y abre aunque no haya conexión (con los últimos datos guardados).
+const CACHE = "viviendia-v1";
+const SHELL = ["./", "./index.html", "./pro.js", "./pro.css", "./chart.js", "./popups.js", "./config.js", "./vendor/qrcode.js",
+  "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./offline.html"];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
-  );
-  self.skipWaiting();
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
-  );
-  self.clients.claim();
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-  if (request.method !== "GET") return;
-
-  const url = new URL(request.url);
-
-  // Dejar pasar siempre en vivo las peticiones externas (teselas de mapa, Catastro WMS, INE, Street View)
-  if (url.origin !== self.location.origin) {
-    event.respondWith(fetch(request));
-    return;
-  }
-
-  // Estrategia Network-First con respaldo en caché para los archivos propios de la app
-  event.respondWith(
-    fetch(request)
-      .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-        return response;
-      })
-      .catch(() => caches.match(request))
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  // Servicios externos (Catastro, mapas, Supabase…): siempre en directo, sin pasar por aquí
+  if (url.origin !== self.location.origin) return;
+  // Archivos propios: primero la red (para tener siempre la última versión) y, sin conexión, la copia guardada
+  e.respondWith(
+    fetch(req).then((res) => {
+      if (res.ok && !url.pathname.includes("/data/alquiler/")) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(async () => (await caches.match(req, { ignoreSearch: req.mode === "navigate" })) || (req.mode === "navigate" ? caches.match("./offline.html") : Response.error()))
   );
 });

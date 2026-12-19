@@ -401,3 +401,31 @@ begin
 end $$;
 revoke all on function public.start_trial() from public, anon;
 grant execute on function public.start_trial() to authenticated;
+
+-- =====================================================================
+-- 12. Estadísticas del agente y analítica anónima
+-- =====================================================================
+-- Nuevos tipos de evento en el historial: informes generados, cartas de captación y documentos firmados
+alter table public.crm_events drop constraint if exists crm_events_kind_check;
+alter table public.crm_events add constraint crm_events_kind_check
+  check (kind in ('visita', 'llamada', 'nota', 'precio', 'estado', 'email', 'hoja', 'informe', 'carta', 'documento'));
+
+-- Analítica propia y anónima: sin cookies, sin IP, sin usuario. Solo se puede escribir;
+-- se consulta desde el panel de Supabase (Table editor o SQL Editor).
+create table if not exists public.analytics_events (
+  id         bigint generated always as identity primary key,
+  at         timestamptz not null default now(),
+  name       text not null check (char_length(name) between 1 and 60),
+  detail     text check (detail is null or char_length(detail) <= 80),
+  section    text check (section in ('portal', 'data')),
+  device     text check (device in ('movil', 'tableta', 'escritorio')),
+  standalone boolean not null default false,
+  sid        text check (sid is null or char_length(sid) <= 16)
+);
+create index if not exists analytics_events_at on public.analytics_events (at desc);
+alter table public.analytics_events enable row level security;
+drop policy if exists "analytics insert" on public.analytics_events;
+create policy "analytics insert" on public.analytics_events for insert to anon, authenticated with check (true);
+grant insert on public.analytics_events to anon, authenticated;
+-- Ejemplo de consulta (SQL Editor):
+--   select name, detail, count(*) from analytics_events where at > now() - interval '30 days' group by 1, 2 order by 3 desc;

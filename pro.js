@@ -734,6 +734,7 @@
         }
         render();
         const html = buildReportHtml(rc, extra);
+        window.VVPro?.logEvent?.({ kind: "informe", title: `Informe · ${state.direccion || getRc() || "parcela"}`, text: getRc() || "" });
         if (win && !win.closed) printInWindow(win, html);
         else { showToast("Tu navegador bloqueó la ventana del informe: se imprime desde aquí"); setTimeout(() => printFrame(frame), 400); }
       });
@@ -977,7 +978,7 @@
     let officeTab = "resumen";
     let cache = { props: [], buyers: [], leads: [], events: [] };
     // ---------- agenda e historial ----------
-    const EV_KINDS = [["visita", "🏠 Visita"], ["llamada", "📞 Llamada"], ["nota", "📝 Nota"], ["precio", "💶 Cambio de precio"], ["estado", "🔄 Cambio de estado"], ["email", "✉️ Email"], ["hoja", "✍️ Hoja de visita"]];
+    const EV_KINDS = [["visita", "🏠 Visita"], ["llamada", "📞 Llamada"], ["nota", "📝 Nota"], ["precio", "💶 Cambio de precio"], ["estado", "🔄 Cambio de estado"], ["email", "✉️ Email"], ["hoja", "✍️ Hoja de visita"], ["informe", "📄 Informe"], ["carta", "✉️ Cartas"], ["documento", "🖋️ Documento"]];
     const evIcon = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].split(" ")[0];
     const evLabel = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].slice(3);
     const pad2 = (n) => String(n).padStart(2, "0");
@@ -1327,6 +1328,7 @@
           <button type="button" class="of-tab" data-oft="cartera">Cartera</button>
           <button type="button" class="of-tab" data-oft="compradores">Compradores</button>
           <button type="button" class="of-tab" data-oft="contactos">Contactos web</button>
+          <button type="button" class="of-tab" data-oft="estadisticas">Estadísticas</button>
           <button type="button" class="of-tab" data-oft="herramientas">Herramientas</button>
           <button type="button" class="of-tab" data-oft="plan">Mi marca y plan</button>
         </div>
@@ -1347,13 +1349,13 @@
         if (n) b.insertAdjacentHTML("beforeend", `<span class="badge">${n}</span>`);
       });
       const body = $("#ofBody", box);
-      const gated = { agenda: "Agenda y visitas", cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación" };
+      const gated = { agenda: "Agenda y visitas", cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación", estadisticas: "Estadísticas de tu actividad" };
       if (gated[officeTab] && currentPlan() === "free") {
         body.innerHTML = `<div class="pro-card"><h3>🔒 ${esc(gated[officeTab])}</h3><p class="pro-muted" style="margin:0;">Disponible en el plan Pro.</p><div><button type="button" class="pro-btn primary" data-oft-go="plan">Ver planes</button></div></div>`;
         $("[data-oft-go]", body)?.addEventListener("click", () => { officeTab = "plan"; renderTab(box); });
         return;
       }
-      ({ resumen: renderResumen, agenda: renderAgenda, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan }[officeTab] || renderResumen)(body, box);
+      ({ resumen: renderResumen, agenda: renderAgenda, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan, estadisticas: renderEstadisticas }[officeTab] || renderResumen)(body, box);
     }
 
     function renderResumen(body, box) {
@@ -1551,6 +1553,53 @@
         await refreshData();
         renderCompradores(body, box);
       });
+    }
+
+    // ---------- Estadísticas del agente ----------
+    async function renderEstadisticas(body) {
+      body.innerHTML = `<div class="of-empty">Calculando…</div>`;
+      const shares = await (window.VVPro?._p3?.listShares?.() || Promise.resolve([])).catch(() => []);
+      const now = new Date();
+      const mStart = (k) => new Date(now.getFullYear(), now.getMonth() - k, 1).getTime();
+      const inMonth = (d, k) => { const t = new Date(d).getTime(); return t >= mStart(k) && t < (k === 0 ? Infinity : mStart(k - 1)); };
+      const ev = cache.events;
+      const count = (k, fn) => ({ cur: fn(0), prev: fn(1) });
+      const kpis = [
+        ["📄", "Informes generados", count(0, (k) => ev.filter((e) => e.kind === "informe" && inMonth(e.at || e.created_at, k)).length)],
+        ["📤", "Fichas compartidas", count(0, (k) => shares.filter((s) => inMonth(s.created, k)).length)],
+        ["👀", "Aperturas de tus fichas", { cur: shares.reduce((a, s) => a + (s.views || 0), 0), prev: null, note: "total acumulado" }],
+        ["🌐", "Contactos del widget", count(0, (k) => cache.leads.filter((l) => inMonth(l.created_at, k)).length)],
+        ["🏠", "Visitas hechas", count(0, (k) => ev.filter((e) => e.kind === "visita" && e.done && inMonth(e.at, k)).length)],
+        ["✍️", "Hojas de visita firmadas", count(0, (k) => ev.filter((e) => e.kind === "hoja" && inMonth(e.at || e.created_at, k)).length)],
+        ["✉️", "Cartas de captación", count(0, (k) => ev.filter((e) => e.kind === "carta" && inMonth(e.at || e.created_at, k)).reduce((a, e) => a + (parseInt(e.title, 10) || 1), 0))],
+        ["💼", "Encargos nuevos", count(0, (k) => ev.filter((e) => e.kind === "estado" && /→\s*(Encargo|En venta)/i.test(e.title || "") && inMonth(e.at || e.created_at, k)).length)]
+      ];
+      const delta = (c) => {
+        if (c.prev == null) return `<small class="pro-muted">${esc(c.note || "")}</small>`;
+        const d = c.cur - c.prev;
+        return `<small class="pro-muted">${d === 0 ? "igual que" : d > 0 ? `▲ ${d} más que` : `▼ ${-d} menos que`} el mes pasado (${c.prev})</small>`;
+      };
+      const monthName = now.toLocaleDateString("es-ES", { month: "long", year: "numeric" });
+      // Actividad de los últimos 6 meses (informes + fichas + visitas + contactos)
+      const months = [5, 4, 3, 2, 1, 0].map((k) => {
+        const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+        const n = ev.filter((e) => ["informe", "visita", "hoja", "carta"].includes(e.kind) && inMonth(e.at || e.created_at, k)).length
+          + shares.filter((s) => inMonth(s.created, k)).length + cache.leads.filter((l) => inMonth(l.created_at, k)).length;
+        return { label: d.toLocaleDateString("es-ES", { month: "short" }).replace(".", ""), n };
+      });
+      const max = Math.max(1, ...months.map((m) => m.n));
+      const top = shares.filter((s) => s.views != null).sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5);
+      body.innerHTML = `
+        <div class="pro-card"><h3>Tu actividad en ${esc(monthName)}</h3>
+          <div class="of-kpis st-kpis">${kpis.map(([ic, l, c]) => `<div class="of-kpi"><b>${ic} ${esc(fmtInt(c.cur))}</b><span>${esc(l)}</span>${delta(c)}</div>`).join("")}</div>
+        </div>
+        <div class="pro-card" style="margin-top:10px;"><h3>Actividad de los últimos 6 meses</h3>
+          <div class="st-bars" role="img" aria-label="Acciones por mes">${months.map((m) => `<div class="st-bar" title="${esc(m.label)}: ${m.n} acciones"><b>${m.n}</b><i style="height:${Math.round((m.n / max) * 82)}%"></i><span>${esc(m.label)}</span></div>`).join("")}</div>
+          <div class="pro-muted" style="font-size:.75rem;margin-top:6px;">Informes, fichas compartidas, visitas, hojas firmadas, cartas y contactos del widget.</div>
+        </div>
+        <div class="pro-card" style="margin-top:10px;"><h3>Fichas más vistas</h3>
+          ${top.length ? top.map((s) => `<div class="pro-row"><span>${esc(s.title || "Inmueble")}</span><strong>${esc(fmtInt(s.views || 0))} aperturas</strong></div>`).join("") : `<div class="pro-muted">Cuando compartas fichas con enlace corto (con la sesión iniciada) verás aquí cuántas veces se abren.</div>`}
+        </div>`;
     }
 
     function renderContactos(body, box) {
@@ -2058,6 +2107,7 @@
             ${qr ? `<div class="qr">${qr}<div>¿Cuánto vale su vivienda?<br><b>Escanee el código</b> y obtenga una estimación gratuita al momento.</div></div>` : ""}
             <div class="ft">Si no desea recibir más comunicaciones, ${a.email ? `escriba a ${esc(a.email)}` : "comuníquelo a la agencia"} y no volveremos a dejarle cartas.</div>
           </section>`).join("");
+        logEvent({ kind: "carta", title: `${list.length} carta${list.length === 1 ? "" : "s"} de captación${solar ? " (solares)" : ""}`, text: [...new Set(list.map((x) => x.mun || x.municipio).filter(Boolean))].join(", ") });
         P.printInWindow(win, `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Cartas de captación</title><style>
           @page { size: A4; margin: 0; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: #111827; background: #e5e7eb; }
@@ -2094,7 +2144,7 @@
     document.getElementById("btnProSave")?.addEventListener("click", saveCurrentToCartera);
     document.getElementById("btnProspect")?.addEventListener("click", () => { document.getElementById("dataTopBar")?.classList.remove("expanded"); openProspect(); });
 
-    Object.assign(window.VVPro, { openOffice, openProspect, closeProspect, saveCurrentToCartera, _p2: { ll2utm, utm2ll, parseBuildings, applyFilters, buyerMatches } });
+    Object.assign(window.VVPro, { logEvent, openOffice, openProspect, closeProspect, saveCurrentToCartera, _p2: { ll2utm, utm2ll, parseBuildings, applyFilters, buyerMatches } });
     loadRemoteProfile().then(refreshData).catch(() => {});
     // Enlace directo a la Oficina (?oficina=plan), p. ej. desde precios.html
     const ofParam = new URLSearchParams(location.search).get("oficina");

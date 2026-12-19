@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Viviendia · Portal Inmobiliario y Viviendia Data</title>
   <meta name="theme-color" content="#070d19" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Viviendia" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <script>
     // Tema: "auto" (claro de 8:00 a 20:00, oscuro de noche), "light" o "dark"
     (function () {
@@ -2575,6 +2582,11 @@
         </div>
         <div class="set-row">
           <label class="set-switch"><span>Mostrar la pantalla de bienvenida al entrar</span><input type="checkbox" id="setSplash" /></label>
+        </div>
+        <div class="set-row" id="setInstallRow">
+          <b>📲 Instalar Viviendia como app</b>
+          <small id="setInstallTxt">Ábrela desde la pantalla de inicio, a pantalla completa, como una app más.</small>
+          <button type="button" class="set-link" id="setInstall">Instalar</button>
         </div>
         <div class="set-row">
           <b>Capas de Viviendia Data</b>
@@ -8367,5 +8379,6 @@
   <script src="./vendor/qrcode.js"></script>
   <script src="./pro.js"></script>
   <script src="./popups.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
