@@ -955,7 +955,7 @@
     let officeTab = "resumen";
     let cache = { props: [], buyers: [], leads: [], events: [] };
     // ---------- agenda e historial ----------
-    const EV_KINDS = [["visita", "🏠 Visita"], ["llamada", "📞 Llamada"], ["nota", "📝 Nota"], ["precio", "💶 Cambio de precio"], ["estado", "🔄 Cambio de estado"], ["email", "✉️ Email"]];
+    const EV_KINDS = [["visita", "🏠 Visita"], ["llamada", "📞 Llamada"], ["nota", "📝 Nota"], ["precio", "💶 Cambio de precio"], ["estado", "🔄 Cambio de estado"], ["email", "✉️ Email"], ["hoja", "✍️ Hoja de visita"]];
     const evIcon = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].split(" ")[0];
     const evLabel = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].slice(3);
     const pad2 = (n) => String(n).padStart(2, "0");
@@ -1036,6 +1036,8 @@
         <div class="ag-main"><b>${evIcon(e.kind)} ${esc(e.title || evLabel(e.kind))}</b>${ctx ? `<div class="of-item-meta">${esc(ctx)}</div>` : ""}${e.text ? `<div class="of-item-meta">${esc(e.text)}</div>` : ""}</div>
         <div class="ag-acts">
           ${isAppt(e) ? `<button type="button" class="pro-btn sm ${e.done ? "ghost" : ""}" data-done title="Marcar como hecha">${e.done ? "↺" : "✓"}</button><button type="button" class="pro-btn sm ghost" data-ics title="Añadir a mi calendario">📅</button>` : ""}
+          ${e.kind === "visita" ? `<button type="button" class="pro-btn sm ghost" data-hv title="Hoja de visita firmada">✍️</button>` : ""}
+          ${e.kind === "hoja" && e.doc ? `<button type="button" class="pro-btn sm ghost" data-hv-view title="Ver la hoja firmada">📄</button>` : ""}
           <button type="button" class="pro-btn sm ghost" data-ev-edit title="Editar">✏️</button>
           <button type="button" class="pro-btn sm danger" data-ev-del title="Borrar">🗑</button>
         </div>
@@ -1047,6 +1049,8 @@
         if (!e) return;
         $("[data-done]", el)?.addEventListener("click", async () => { await Store.save("crm_events", { ...e, done: !e.done }); await refreshData(); rerender(); });
         $("[data-ics]", el)?.addEventListener("click", () => icsFor(e));
+        $("[data-hv]", el)?.addEventListener("click", () => openVisitSheet({ property_id: e.property_id, buyer_id: e.buyer_id, at: e.at, event_id: e.id }));
+        $("[data-hv-view]", el)?.addEventListener("click", () => printHoja(e.doc));
         $("[data-ev-edit]", el)?.addEventListener("click", () => editEvent(body, rerender, e));
         $("[data-ev-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar esta entrada?")) return; await Store.remove("crm_events", e.id); await refreshData(); rerender(); });
       });
@@ -1122,6 +1126,146 @@
       $("[data-qnote]", box).addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); add(); } });
       $("[data-qvisit]", box).addEventListener("click", () => editEvent(body, rerender, { kind: "visita", ...preset }));
       bindEventRows(box, rerender, body);
+    }
+
+    // ---------- hoja de visita firmada ----------
+    function signaturePad(canvas) {
+      const ctx = canvas.getContext("2d");
+      let drawing = false, empty = true, last = null;
+      const fit = () => {
+        const r = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.round(r.width * dpr));
+        canvas.height = Math.max(1, Math.round(r.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0f172a";
+        empty = true;
+      };
+      const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); canvas.setPointerCapture(e.pointerId); drawing = true; last = pos(e); ctx.beginPath(); ctx.arc(last[0], last[1], 1.1, 0, Math.PI * 2); ctx.fillStyle = "#0f172a"; ctx.fill(); empty = false; });
+      canvas.addEventListener("pointermove", (e) => {
+        if (!drawing) return;
+        e.preventDefault();
+        const p = pos(e);
+        ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke();
+        last = p; empty = false;
+      });
+      const end = () => { drawing = false; };
+      canvas.addEventListener("pointerup", end);
+      canvas.addEventListener("pointercancel", end);
+      requestAnimationFrame(fit);
+      return { clear: fit, isEmpty: () => empty, toDataURL: () => (empty ? "" : canvas.toDataURL("image/png")) };
+    }
+    const defaultClause = (who) => `El/la visitante declara haber visitado el inmueble indicado en la fecha de este documento por mediación de ${who}, que le ha facilitado la información del mismo. Se compromete a comunicar a ${who} cualquier interés en su compra o alquiler y a no tratar sobre este inmueble directamente con la propiedad ni a través de otro intermediario durante los 12 meses siguientes a la visita.`;
+    function hojaHtml(d) {
+      const color = /^#[0-9a-f]{6}$/i.test(d.agent?.color || "") ? d.agent.color : "#15803d";
+      const who = d.agent?.agency || d.agent?.name || "Viviendia";
+      const row = (k, v) => (v ? `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>` : "");
+      return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Hoja de visita · ${esc(d.visitor.name)}</title><style>
+        @page { size: A4; margin: 16mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; font-size: 12.5px; max-width: 760px; margin: 0 auto; }
+        .top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid ${color}; padding-bottom: 8px; }
+        .top b { font-size: 18px; color: ${color}; } .top img { max-height: 46px; max-width: 160px; }
+        h1 { font-size: 20px; margin: 16px 0 4px; } h2 { font-size: 13px; color: ${color}; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+        table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; } th { width: 34%; background: #f1f5f9; }
+        .clause { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; line-height: 1.5; }
+        .sigs { display: flex; gap: 16px; margin-top: 10px; } .sig { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; min-height: 120px; }
+        .sig img, .sig .blank { max-width: 100%; height: 90px; object-fit: contain; display: block; } .sig small { color: #475569; display: block; }
+        .foot { margin-top: 18px; font-size: 10px; color: #64748b; line-height: 1.45; }
+        .print-bar { position: sticky; top: 0; background: #0f172a; color: #fff; padding: 10px; text-align: center; } .print-bar button { margin-left: 8px; }
+        @media print { .print-bar { display: none; } }
+      </style></head><body>
+        <div class="top"><div>${d.agent?.logo ? `<img src="${esc(d.agent.logo)}" alt=""><br>` : ""}<b>${esc(who)}</b></div><div style="text-align:right;">${esc([d.agent?.name && d.agent?.agency ? d.agent.name : "", d.agent?.phone, d.agent?.email].filter(Boolean).join(" · "))}</div></div>
+        <h1>Hoja de visita</h1>
+        <div>Fecha y hora de la visita: <b>${esc(new Date(d.at).toLocaleString("es-ES", { dateStyle: "long", timeStyle: "short" }))}</b></div>
+        <h2>Inmueble</h2><table>${row("Dirección", d.property.address)}${row("Municipio", d.property.municipio)}${row("Referencia catastral", d.property.rc)}${row("Precio", d.property.price ? eur(+d.property.price) : "")}</table>
+        <h2>Visitante</h2><table>${row("Nombre y apellidos", d.visitor.name)}${row("DNI / NIE", d.visitor.dni)}${row("Teléfono", d.visitor.phone)}${row("Email", d.visitor.email)}</table>
+        <h2>Declaración</h2><div class="clause">${esc(d.clause)}</div>
+        <div class="sigs">
+          <div class="sig"><small>Firma del visitante</small>${d.sigV ? `<img src="${d.sigV}" alt="Firma del visitante">` : ""}<small>${esc(d.visitor.name)}</small></div>
+          <div class="sig"><small>Firma del agente</small>${d.sigA ? `<img src="${d.sigA}" alt="Firma del agente">` : `<div class="blank"></div>`}<small>${esc(d.agent?.name || who)}</small></div>
+        </div>
+        <div class="foot">Protección de datos: ${esc(who)} trata estos datos para gestionar la visita y el seguimiento del inmueble, con el consentimiento del visitante, que puede pedir su acceso, rectificación o supresión en cualquier momento${d.agent?.email ? ` escribiendo a ${esc(d.agent.email)}` : ""}. Firmado electrónicamente en un dispositivo del agente el ${esc(new Date(d.signedAt).toLocaleString("es-ES"))}.</div>
+      </body></html>`;
+    }
+    function printHoja(d) {
+      const win = window.open("", "_blank");
+      if (!win) { showToast("Permite las ventanas emergentes para ver la hoja"); return; }
+      win.document.open();
+      win.document.write(hojaHtml(d).replace("<body>", `<body><div class="print-bar">Hoja de visita firmada<button type="button" onclick="window.print()">🖨️ Imprimir o guardar en PDF</button></div>`));
+      win.document.close();
+    }
+    function openVisitSheet(pre = {}, back) {
+      const ag = getAgent();
+      const free = currentPlan() === "free";
+      const who = !free && (ag.agency || ag.name) ? ag.agency || ag.name : "la agencia";
+      const prop = cache.props.find((p) => p.id === pre.property_id) || {};
+      const buyer = cache.buyers.find((b) => b.id === pre.buyer_id) || {};
+      const at = pre.at ? new Date(pre.at) : new Date();
+      const local = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const box = openModal(`${head("✍️ Hoja de visita", "El visitante firma con el dedo en la pantalla")}
+        <div class="pro-body"><form class="pro-card" id="hvForm">
+          <h3>Inmueble</h3>
+          <div class="pro-grid2">
+            <label class="pro-field">De tu cartera<select name="property_id"><option value="">— Escribir a mano —</option>${cache.props.map((p) => `<option value="${esc(p.id)}" ${p.id === prop.id ? "selected" : ""}>${esc(p.address || p.rc || "Inmueble")}</option>`).join("")}</select></label>
+            <label class="pro-field">Fecha y hora<input type="datetime-local" name="at" value="${local}" required /></label>
+            <label class="pro-field">Dirección<input name="address" value="${esc(prop.address || "")}" required /></label>
+            <label class="pro-field">Referencia catastral<input name="rc" value="${esc(prop.rc || "")}" maxlength="20" /></label>
+          </div>
+          <h3 style="margin-top:10px;">Visitante</h3>
+          <div class="pro-grid2">
+            <label class="pro-field">Comprador de tu lista<select name="buyer_id"><option value="">— Nuevo —</option>${cache.buyers.map((b) => `<option value="${esc(b.id)}" ${b.id === buyer.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+            <label class="pro-field">Nombre y apellidos<input name="name" value="${esc(buyer.name || "")}" required /></label>
+            <label class="pro-field">DNI / NIE<input name="dni" maxlength="12" autocomplete="off" /></label>
+            <label class="pro-field">Teléfono<input name="phone" inputmode="tel" value="${esc(buyer.phone || "")}" /></label>
+            <label class="pro-field">Email<input name="email" type="email" value="${esc(buyer.email || "")}" /></label>
+          </div>
+          <label class="pro-field" style="margin-top:8px;">Declaración<textarea name="clause" rows="4">${esc(LS.get("viviendia_hoja_clause_v1", "") || defaultClause(who))}</textarea></label>
+          <div class="pro-muted">Puedes adaptar el texto; se recordará para la próxima vez. Conviene que lo revise tu asesor legal.</div>
+          <label class="pro-check" style="margin-top:8px;"><input type="checkbox" name="consent" required /> El visitante acepta que ${esc(who)} trate sus datos para gestionar esta visita</label>
+          <div class="hv-sigs">
+            <div><div class="hv-sig-head"><b>Firma del visitante</b><button type="button" class="pro-btn sm ghost" data-clr="v">Borrar</button></div><canvas class="hv-pad" data-pad="v"></canvas></div>
+            <div><div class="hv-sig-head"><b>Firma del agente</b> <span class="pro-muted">(opcional)</span><button type="button" class="pro-btn sm ghost" data-clr="a">Borrar</button></div><canvas class="hv-pad" data-pad="a"></canvas></div>
+          </div>
+          <div class="of-item-actions" style="margin-top:10px;"><button type="submit" class="pro-btn primary">✅ Firmar y guardar</button>${back ? `<button type="button" class="pro-btn ghost" data-hv-back>Volver</button>` : ""}</div>
+        </form></div>`);
+      const form = $("#hvForm", box);
+      const pads = { v: signaturePad($("[data-pad=v]", box)), a: signaturePad($("[data-pad=a]", box)) };
+      $$("[data-clr]", box).forEach((b) => b.addEventListener("click", () => pads[b.dataset.clr].clear()));
+      $("[data-hv-back]", box)?.addEventListener("click", back);
+      form.elements.property_id.addEventListener("change", (e) => {
+        const p = cache.props.find((x) => x.id === e.target.value);
+        if (p) { form.elements.address.value = p.address || ""; form.elements.rc.value = p.rc || ""; }
+      });
+      form.elements.buyer_id.addEventListener("change", (e) => {
+        const b = cache.buyers.find((x) => x.id === e.target.value);
+        if (b) { form.elements.name.value = b.name || ""; form.elements.phone.value = b.phone || ""; form.elements.email.value = b.email || ""; }
+      });
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (pads.v.isEmpty()) { showToast("Falta la firma del visitante"); return; }
+        const f = new FormData(form);
+        const p = cache.props.find((x) => x.id === f.get("property_id")) || {};
+        const clause = String(f.get("clause") || "").trim();
+        if (clause !== defaultClause(who)) LS.set("viviendia_hoja_clause_v1", clause); else LS.set("viviendia_hoja_clause_v1", "");
+        const doc = {
+          v: 1, at: new Date(f.get("at")).toISOString(), signedAt: new Date().toISOString(), clause,
+          property: { address: f.get("address"), municipio: p.municipio || "", rc: String(f.get("rc") || "").toUpperCase(), price: p.price || null },
+          visitor: { name: f.get("name"), dni: String(f.get("dni") || "").toUpperCase(), phone: f.get("phone"), email: f.get("email") },
+          agent: !free && ag.show !== false ? { name: ag.name, agency: ag.agency, phone: ag.phone, email: ag.email, color: ag.color, logo: ag.logo && ag.logo.length < 120000 ? ag.logo : "" } : null,
+          sigV: pads.v.toDataURL(), sigA: pads.a.toDataURL()
+        };
+        try {
+          await Store.save("crm_events", { kind: "hoja", at: doc.at, done: true, property_id: f.get("property_id") || null, buyer_id: f.get("buyer_id") || null,
+            title: `Hoja de visita · ${doc.visitor.name}`, text: doc.property.address, doc, duration: null });
+          // Si había una cita de visita pendiente para este inmueble y comprador, se marca como hecha
+          if (pre.event_id) { const ev = cache.events.find((x) => x.id === pre.event_id); if (ev && !ev.done) await Store.save("crm_events", { ...ev, done: true }); }
+          showToast("✍️ Hoja de visita guardada en el historial");
+        } catch (err) { showToast(`No se pudo guardar: ${err.message || err}`); return; }
+        await refreshData();
+        printHoja(doc);
+        if (back) back(); else closeModal();
+      });
     }
 
     async function refreshData() {
@@ -1209,6 +1353,7 @@
           <h3>Acciones rápidas</h3>
           <div class="of-item-actions">
             ${state.catastro ? `<button type="button" class="pro-btn" data-act="save">💼 Guardar la parcela abierta</button><button type="button" class="pro-btn" data-act="report">📄 Informe de la parcela abierta</button>` : ""}
+            <button type="button" class="pro-btn" data-act="hoja">✍️ Hoja de visita</button>
             <button type="button" class="pro-btn" data-act="buyer">➕ Nuevo comprador</button>
             <button type="button" class="pro-btn" data-act="prospect">🎯 Prospección en el mapa</button>
             <button type="button" class="pro-btn" data-act="calc">🧮 Calculadoras</button>
@@ -1225,6 +1370,7 @@
         else if (a === "prospect") { closeModal(); openProspect(); }
         else if (a === "calc") window.VVPro.openCalculators();
         else if (a === "agenda") { officeTab = "agenda"; renderTab(box); }
+        else if (a === "hoja") openVisitSheet({});
       }));
     }
 
@@ -1252,6 +1398,7 @@
             <div class="of-item-actions">
               <select class="pro-input" data-st style="max-width:170px;min-height:30px;padding:4px 8px;font-size:0.76rem;">${STATUS.map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               ${Number.isFinite(+p.lat) && p.lat ? `<button type="button" class="pro-btn sm" data-go>📍 Mapa</button><button type="button" class="pro-btn sm" data-rep>📄 Informe</button><button type="button" class="pro-btn sm" data-share>📤 Compartir</button>` : ""}
+              <button type="button" class="pro-btn sm ghost" data-hv-p>✍️ Hoja de visita</button>
               <button type="button" class="pro-btn sm ghost" data-hist-btn>🕘 Historial (${cache.events.filter((e) => e.property_id === p.id).length})</button>
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
@@ -1273,6 +1420,7 @@
           await refreshData(); rerender();
         });
         $("[data-hist-btn]", el)?.addEventListener("click", () => toggleHistory(el, (x) => x.property_id === p.id, rerender, body, { property_id: p.id }));
+        $("[data-hv-p]", el)?.addEventListener("click", () => openVisitSheet({ property_id: p.id }));
         $("[data-go]", el)?.addEventListener("click", () => goToParcel(p.lat, p.lng, p.rc));
         $("[data-rep]", el)?.addEventListener("click", async () => { await goToParcel(p.lat, p.lng, p.rc); if (await waitForFicha(p.rc)) window.VVPro.openReport(); else showToast("No se pudo cargar la ficha del Catastro"); });
         $("[data-share]", el)?.addEventListener("click", async () => {

@@ -369,3 +369,12 @@ begin
 end $$;
 revoke all on function public.unsubscribe_buyer_alerts(uuid) from public;
 grant execute on function public.unsubscribe_buyer_alerts(uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 10. HOJAS DE VISITA FIRMADAS (se guardan como entrada del historial)
+-- ---------------------------------------------------------------------
+alter table public.crm_events add column if not exists doc jsonb
+  check (doc is null or (jsonb_typeof(doc) = 'object' and octet_length(doc::text) <= 300000));
+alter table public.crm_events drop constraint if exists crm_events_kind_check;
+alter table public.crm_events add constraint crm_events_kind_check
+  check (kind in ('visita', 'llamada', 'nota', 'precio', 'estado', 'email', 'hoja'));

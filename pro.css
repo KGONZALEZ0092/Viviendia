@@ -201,3 +201,10 @@ body:not(.mode-data) .pp-panel { display: none !important; }
   .ag-ev { flex-wrap: wrap; }
   .ag-acts { width: 100%; }
 }
+
+/* Hoja de visita */
+.hv-sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.hv-sig-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 0.85rem; }
+.hv-sig-head button { margin-left: auto; }
+.hv-pad { width: 100%; height: 160px; background: #fff; border: 2px dashed rgba(var(--slate-rgb), 0.45); border-radius: 10px; touch-action: none; display: block; cursor: crosshair; }
+@media (max-width: 640px) { .hv-sigs { grid-template-columns: 1fr; } .hv-pad { height: 180px; } }
