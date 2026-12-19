@@ -7569,6 +7569,7 @@
             fetchJsonCached(`${DATA_BASE}precios.json`),
             fetchJsonCached(`${DATA_BASE}renta.json`).catch(() => null)
           ]);
+          const hist = await fetchJsonCached(`${DATA_BASE}precios_hist.json`).catch(() => null);
           if (seq !== marketSeq) return;
           if (!codes) {
             list.innerHTML = `<div class="afeccion-row muted">Sin datos de precio para este punto.</div>`;
@@ -7631,9 +7632,20 @@
             html += afRow("Precio vivienda (IPV, INE)", `${esc(fmtPct(ipv.general))} anual en ${esc(ipv.ccaa)}${ipv.used != null ? ` · segunda mano ${esc(fmtPct(ipv.used))}` : ""} · ${esc(ipv.period)}`);
           }
           html += `<div class="afeccion-row muted">Valor tasado: Ministerio de Vivienda y Agenda Urbana, ${esc(precios.periodo)}. Es una media de tasaciones, no el precio de un inmueble concreto: el valor aproximado es orientativo.</div>`;
+          // Gráfico de evolución: municipio (si el Ministerio lo publica) o provincia, frente a España
+          let chartData = null;
+          if (hist) {
+            const hm = codes.muni && hist.muni?.[codes.muni];
+            const hp = hist.prov?.[codes.prov];
+            const zoneSeries = hm ? { name: muni?.[3] || codes.name || "Municipio", start: hm[0], values: hm[1] }
+              : hp ? { name: `Prov. ${prov?.[2] || ""}`.trim(), start: hist.desde, values: hp } : null;
+            if (zoneSeries) chartData = { zone: zoneSeries, nac: { name: "España", start: hist.desde, values: hist.nac } };
+          }
+          if (chartData && window.VVChart) html += `<div id="priceChart"></div>`;
           list.innerHTML = html;
+          if (chartData && window.VVChart) window.VVChart.mount(document.getElementById("priceChart"), chartData);
           setText("marketBadge", zone ? `${fmtEur(zone.price)}/m²` : "—");
-          state.marketReport = { lat, lng, rows: [...(zone ? [[zone.est ? "Valor estimado" : "Valor tasado medio", `${zone.est ? "≈ " : ""}${fmtEur(zone.price)}/m² · ${zone.label}`]] : []), ...(rent?.report || [])] };
+          state.marketReport = { lat, lng, hist: chartData, rows: [...(zone ? [[zone.est ? "Valor estimado" : "Valor tasado medio", `${zone.est ? "≈ " : ""}${fmtEur(zone.price)}/m² · ${zone.label}`]] : []), ...(rent?.report || [])] };
         } catch (err) {
           if (seq !== marketSeq) return;
           list.innerHTML = afRow("Precio de la zona", "No disponible ahora mismo", "na");
@@ -8255,6 +8267,7 @@
       document.dispatchEvent(new CustomEvent("vv:ready"));
     })();
   </script>
+  <script src="./chart.js"></script>
   <script src="./vendor/qrcode.js"></script>
   <script src="./pro.js"></script>
 </body>

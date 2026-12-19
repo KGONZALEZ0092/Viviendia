@@ -19,3 +19,10 @@ Pasos para el trimestre nuevo: descargar los dos `.xls` en `work/xls/`, ejecutar
 `work/renta.json` a `../../data/`.
 
 El IPV del INE, el ruido (Agencia Europea de Medio Ambiente) y los servicios cercanos (OpenStreetMap) no necesitan script: la web los consulta en directo.
+
+## Evolución del precio (`data/precios_hist.json`)
+
+Serie trimestral del valor tasado (MIVAU) para España, las 52 provincias y los municipios de más de 25.000 habitantes.
+Usa las mismas tablas que `mivau.py` (35101000.xls y 35103500.xls) y `data/precios.json` para casar los municipios:
+
+    python historico.py work/xls/35101000.xls work/xls/35103500.xls ../../data/precios.json ../../data/precios_hist.json

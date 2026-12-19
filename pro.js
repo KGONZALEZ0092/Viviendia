@@ -308,6 +308,7 @@
       ["valor", "Precio recomendado y ajustes", true],
       ["comparables", "Comparables cercanos", true],
       ["mercado", "Mercado de la zona (venta y alquiler)", true],
+      ["evolucion", "Gráfico de evolución del precio", true],
       ["cee", "Certificado energético", true],
       ["afecciones", "Afecciones y terreno", false],
       ["urbanismo", "Urbanismo", false],
@@ -339,7 +340,7 @@
       range: 5, entrada: 20, interes: 3, anos: 30, comunidad: 60, ibi: 400, seguro: 250,
       notaria: 900, registro: 550, gestoria: 400, tasacion: 400
     });
-    let rcfg = { ...defaultCfg(), ...LS.get(RCFG_KEY, {}) };
+    let rcfg = (() => { const d = defaultCfg(), saved = LS.get(RCFG_KEY, {}); return { ...d, ...saved, sections: { ...d.sections, ...(saved.sections || {}) } }; })();
     rcfg.sections = { ...defaultCfg().sections, ...(rcfg.sections || {}) };
     rcfg.adjPct = { ...defaultCfg().adjPct, ...(rcfg.adjPct || {}) };
     const saveCfg = () => LS.set(RCFG_KEY, rcfg);
@@ -490,6 +491,12 @@
         const rows = sameSpot(state.marketReport) ? state.marketReport.rows : [];
         parts.push(rSec("Mercado de la zona", rows.length ? rows.map(([k, val]) => rRow(k, val)).join("") : `<div class="muted">Sin datos de mercado para este punto.</div>`,
           "Fuentes: Ministerio de Vivienda (valor tasado y SERPAVI), INE."));
+      }
+      if (S.evolucion) {
+        const h = sameSpot(state.marketReport) ? state.marketReport.hist : null;
+        const chart = h && window.VVChart ? window.VVChart.staticHtml(h, { years: 10 }) : "";
+        parts.push(rSec("Evolución del precio (10 años)", chart || `<div class="muted">Sin serie histórica para este punto.</div>`,
+          "Fuente: Ministerio de Vivienda y Agenda Urbana, valor tasado medio de vivienda libre (trimestral)."));
       }
       if (S.cee) parts.push(rSec("Certificado energético", extra.cee || `<div class="muted">Consultando…</div>`));
       if (S.afecciones) {
