@@ -566,6 +566,44 @@
       box-shadow: 0 0 16px var(--accent-glow);
     }
 
+    /* Interruptor Satélite | Mapa */
+    .base-toggle {
+      position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; align-items: center;
+      padding: 3px; border-radius: 999px; cursor: pointer; font: 700 0.74rem/1 inherit;
+      background: rgba(var(--s1-rgb), 0.95); border: 1.5px solid var(--accent-border);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, calc(0.45 * var(--sh-k))); backdrop-filter: blur(12px);
+    }
+    .base-toggle::before {
+      content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px;
+      background: var(--accent); box-shadow: 0 2px 8px var(--accent-glow); transition: transform 0.22s ease;
+    }
+    .base-toggle[data-base="osm"]::before { transform: translateX(100%); }
+    .base-toggle .bt-opt { position: relative; z-index: 1; padding: 7px 12px; text-align: center; color: var(--tx-2); transition: color 0.2s; }
+    .base-toggle[data-base="satellite"] .bt-opt[data-opt="satellite"], .base-toggle[data-base="osm"] .bt-opt[data-opt="osm"] { color: #fff; }
+    html[data-theme="dark"] .base-toggle[data-base="satellite"] .bt-opt[data-opt="satellite"], html[data-theme="dark"] .base-toggle[data-base="osm"] .bt-opt[data-opt="osm"] { color: #0b1220; }
+    .base-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* «Mi ubicación» encima del zoom, con el mismo aspecto que acercar/alejar */
+    .vv-locate-ctl.leaflet-bar { margin-bottom: 8px; }
+    .vv-locate-btn {
+      width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0;
+      background: #fff; color: #1a73e8; cursor: pointer; border-radius: 4px;
+    }
+    .vv-locate-btn:hover { background: #f4f4f4; }
+    .vv-locate-btn svg { width: 18px; height: 18px; transform: translate(-1px, 1px); }
+    html[data-theme="dark"] .vv-locate-btn { background: #0f172a; color: #60a5fa; }
+    html[data-theme="dark"] .vv-locate-btn:hover { background: #1e293b; }
+    .vv-locate-btn.locating svg { animation: vvLocate 1s ease-in-out infinite; }
+    @keyframes vvLocate { 50% { opacity: 0.35; transform: translate(-1px, 1px) scale(0.85); } }
+    /* Móvil en Data: el zoom está oculto y la ficha tapa la esquina inferior; el botón sube bajo el interruptor */
+    /* Móvil: el zoom queda bajo la lista o la ficha; «Mi ubicación» va justo debajo del interruptor */
+    @media (max-width: 768px) {
+      .vv-locate-ctl.leaflet-bar { position: fixed; top: 120px; right: 14px; margin: 0; border-radius: 12px; overflow: hidden; z-index: 1200; }
+      body.mode-data .vv-locate-ctl.leaflet-bar { top: 116px; right: 10px; }
+      .vv-locate-btn { width: 40px; height: 40px; border-radius: 0; }
+      .vv-locate-btn svg { width: 20px; height: 20px; }
+    }
+
     .map-gps-icon-btn {
       width: 38px;
       height: 38px;
@@ -2410,18 +2448,11 @@
        4. BOTONES FLOTANTES SOBRE EL MAPA (CAPA BASE + MIRA GPS + MEDIDOR DATA)
        ======================================================================= -->
   <div class="map-floating-controls">
-    <button type="button" id="btnToggleBaseLayer" class="map-fab-btn" title="Cambiar entre Satélite y Mapa">
-      Mapa
+    <button type="button" id="btnToggleBaseLayer" class="base-toggle" role="switch" aria-checked="true" data-base="satellite" aria-label="Vista del mapa: satélite o callejero" title="Cambiar entre Satélite y Mapa">
+      <span class="bt-opt" data-opt="satellite">Satélite</span><span class="bt-opt" data-opt="osm">Mapa</span>
     </button>
-    <button type="button" id="btnMapGps" class="map-fab-btn map-gps-icon-btn" aria-label="Centrar en mi ubicación GPS" title="Centrar en mi ubicación GPS">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="7" />
-        <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-        <line x1="12" y1="2" x2="12" y2="5" />
-        <line x1="12" y1="19" x2="12" y2="22" />
-        <line x1="2" y1="12" x2="5" y2="12" />
-        <line x1="19" y1="12" x2="22" y2="12" />
-      </svg>
+    <button type="button" id="btnMapGps" class="vv-locate-btn" aria-label="Centrar en mi ubicación" title="Mi ubicación">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 3.4a.9.9 0 0 0-1-.2L3.7 10.1a.9.9 0 0 0 .1 1.7l6.6 1.8 1.8 6.6a.9.9 0 0 0 1.7.1l6.9-15.9a.9.9 0 0 0-.2-1Z" fill="currentColor"/></svg>
     </button>
 
     <div class="ruler-hud-card" id="rulerHudCard" aria-live="polite">
@@ -3092,6 +3123,18 @@
         attributionControl: true
       });
       L.control.zoom({ position: "bottomright", zoomInTitle: "Acercar", zoomOutTitle: "Alejar" }).addTo(mainMap);
+      // Botón «Mi ubicación» junto a acercar/alejar (se añade después: Leaflet lo coloca encima del zoom)
+      const LocateCtl = L.Control.extend({
+        options: { position: "bottomright" },
+        onAdd() {
+          const box = L.DomUtil.create("div", "leaflet-bar vv-locate-ctl");
+          const btn = document.getElementById("btnMapGps");
+          if (btn) box.appendChild(btn);
+          L.DomEvent.disableClickPropagation(box);
+          return box;
+        }
+      });
+      new LocateCtl().addTo(mainMap);
 
       const osmTileLayer = L.tileLayer.wms("https://www.ign.es/wms-inspire/ign-base", {
         layers: "IGNBaseTodo",
@@ -3166,7 +3209,8 @@
       function applyBaseType(nextType, keepCenter, keepZoom) {
         state.baseType = nextType === "osm" ? "osm" : "satellite";
         if (btnBaseToggle) {
-          btnBaseToggle.textContent = state.baseType === "osm" ? "Satélite" : "Mapa";
+          btnBaseToggle.dataset.base = state.baseType;
+          btnBaseToggle.setAttribute("aria-checked", String(state.baseType === "satellite"));
         }
 
         if (mainMap.hasLayer(osmTileLayer)) mainMap.removeLayer(osmTileLayer);
