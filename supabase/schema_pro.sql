@@ -378,3 +378,26 @@ alter table public.crm_events add column if not exists doc jsonb
 alter table public.crm_events drop constraint if exists crm_events_kind_check;
 alter table public.crm_events add constraint crm_events_kind_check
   check (kind in ('visita', 'llamada', 'nota', 'precio', 'estado', 'email', 'hoja'));
+
+-- ---------------------------------------------------------------------
+-- 11. PRUEBA GRATIS DE 14 DÍAS (una por usuario, sin tarjeta)
+-- ---------------------------------------------------------------------
+alter table public.subscriptions add column if not exists trial_started_at timestamptz;
+
+create or replace function public.start_trial()
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare s subscriptions;
+begin
+  if auth.uid() is null then raise exception 'Inicia sesión para empezar la prueba'; end if;
+  select * into s from subscriptions where user_id = auth.uid();
+  if found and (s.trial_started_at is not null or s.stripe_subscription_id is not null) then
+    raise exception 'La prueba gratis ya se ha usado en esta cuenta';
+  end if;
+  insert into subscriptions (user_id, plan, status, current_period_end, trial_started_at, updated_at)
+  values (auth.uid(), 'pro', 'trialing', now() + interval '14 days', now(), now())
+  on conflict (user_id) do update set plan = 'pro', status = 'trialing',
+    current_period_end = now() + interval '14 days', trial_started_at = now(), updated_at = now();
+  return jsonb_build_object('plan', 'pro', 'status', 'trialing', 'current_period_end', now() + interval '14 days');
+end $$;
+revoke all on function public.start_trial() from public, anon;
+grant execute on function public.start_trial() to authenticated;

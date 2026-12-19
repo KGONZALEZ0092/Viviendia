@@ -99,10 +99,24 @@
         <div class="pro-body"><div class="pro-card">
           <p style="margin:0;font-size:0.86rem;line-height:1.5;"><strong>${esc(featureName)}</strong> forma parte del plan Pro.</p>
           <p class="pro-muted" style="margin:0;">Con Pro tienes informes con tu marca, prospección, cartera de inmuebles, compradores con avisos y el widget de captación para tu web.</p>
-          <div><button type="button" class="pro-btn primary" id="proGoPlans">Ver planes</button></div>
+          <div class="of-item-actions">${trialAvailable() ? `<button type="button" class="pro-btn primary" id="proTrial">🎁 Probar ${CFG.trialDays || 14} días gratis</button>` : ""}<button type="button" class="pro-btn ${trialAvailable() ? "ghost" : "primary"}" id="proGoPlans">Ver planes</button></div>
         </div></div>`);
       $("#proGoPlans")?.addEventListener("click", () => window.VVPro?.openOffice?.("plan"));
+      $("#proTrial")?.addEventListener("click", () => startTrial());
       return false;
+    }
+    // Prueba gratis: una por cuenta, sin tarjeta (función start_trial de schema_pro.sql)
+    const trialAvailable = () => !subscription || (!subscription.trial_started_at && subscription.status !== "active" && subscription.status !== "trialing");
+    async function startTrial() {
+      if (!VV.sb) { showToast("La prueba necesita la conexión con Supabase"); return false; }
+      if (!VV.user) { closeModal(); VV.openLogin?.("Inicia sesión con tu email para empezar la prueba gratis de Pro"); return false; }
+      const { data, error } = await VV.sb.rpc("start_trial");
+      if (error) { showToast(/ya se ha usado/i.test(error.message || "") ? "La prueba gratis ya se ha usado en esta cuenta" : `No se pudo empezar la prueba: ${error.message}`); return false; }
+      subscription = { ...(subscription || {}), ...data, trial_started_at: new Date().toISOString() };
+      showToast(`🎁 Prueba Pro activada hasta el ${new Date(data.current_period_end).toLocaleDateString("es-ES")}`);
+      closeModal();
+      window.VVPro?.openOffice?.("resumen");
+      return true;
     }
 
     const AGENT_KEY = "viviendia_agent_v1";
@@ -125,7 +139,7 @@
       try {
         const [{ data: prof, error: e1 }, { data: sub, error: e2 }] = await Promise.all([
           sb.from("agent_profiles").select("*").eq("user_id", user.id).maybeSingle(),
-          sb.from("subscriptions").select("plan,status,current_period_end").eq("user_id", user.id).maybeSingle()
+          sb.from("subscriptions").select("*").eq("user_id", user.id).maybeSingle()
         ]);
         if (e1) checkMissing(e1);
         if (e2) checkMissing(e2);
@@ -829,7 +843,7 @@
     window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA } };
     const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
-      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
+      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, startTrial, trialAvailable, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
     window.__vvProPart2?.(P);
     window.__vvProPart3?.(P);
   }
@@ -1638,11 +1652,14 @@
         <div class="pro-card" style="margin-top:10px;">
           <h3>Plan ${CFG.requirePlan ? `· actual: ${esc(PLAN_NAMES[plan] || plan)}` : ""}</h3>
           ${CFG.requirePlan ? "" : `<div class="pro-note">Todas las funciones están desbloqueadas porque el cobro aún no está activado (<code>requirePlan</code> en <code>config.js</code>). Cómo activarlo: <strong>PAGOS.md</strong>.</div>`}
+          ${CFG.requirePlan && sub?.status === "trialing" ? `<div class="pro-note">🎁 Estás en la prueba gratis de Pro hasta el <strong>${esc(fmtDate(sub.current_period_end))}</strong>.</div>` : ""}
+          ${CFG.requirePlan && plan === "free" && P.trialAvailable() ? `<div class="of-item-actions"><button type="button" class="pro-btn primary" id="ofTrial">🎁 Probar Pro ${CFG.trialDays || 14} días gratis, sin tarjeta</button></div>` : ""}
+          <div class="of-item-actions"><a class="pro-btn sm ghost" href="precios.html" target="_blank" rel="noopener">Ver la página de planes</a></div>
           <div class="of-plan">
             <div class="pro-card ${plan === "free" && CFG.requirePlan ? "current" : ""}"><h3>Gratis</h3><ul><li>Visor de datos y portal</li><li>Ficha catastral, capas y calculadoras</li><li>Informe básico sin marca</li></ul></div>
-            <div class="pro-card ${plan === "pro" && CFG.requirePlan ? "current" : ""}"><h3>Pro · agente</h3><ul><li>Informe con tu marca y secciones a medida</li><li>Prospección por filtros catastrales</li><li>Cartera, compradores y avisos</li><li>Widget de captación para tu web</li></ul>
+            <div class="pro-card ${plan === "pro" && CFG.requirePlan ? "current" : ""}"><h3>Pro · agente${CFG.prices?.pro ? ` <small>${esc(CFG.prices.pro)}</small>` : ""}</h3><ul><li>Informe con tu marca y secciones a medida</li><li>Prospección por filtros catastrales</li><li>Cartera, compradores y avisos</li><li>Widget de captación para tu web</li></ul>
               ${links.pro ? `<a class="pro-btn primary sm" href="${esc(payUrl(links.pro))}" target="_blank" rel="noopener">Contratar Pro</a>` : ""}</div>
-            <div class="pro-card ${plan === "agencia" && CFG.requirePlan ? "current" : ""}"><h3>Agencia</h3><ul><li>Todo lo de Pro</li><li>Varios agentes con cartera compartida</li><li>Marca de la agencia</li></ul>
+            <div class="pro-card ${plan === "agencia" && CFG.requirePlan ? "current" : ""}"><h3>Agencia${CFG.prices?.agencia ? ` <small>${esc(CFG.prices.agencia)}</small>` : ""}</h3><ul><li>Todo lo de Pro</li><li>Varios agentes con cartera compartida</li><li>Marca de la agencia</li></ul>
               ${links.agencia ? `<a class="pro-btn primary sm" href="${esc(payUrl(links.agencia))}" target="_blank" rel="noopener">Contratar Agencia</a>` : ""}</div>
           </div>
           ${sub ? `<div class="pro-muted">Suscripción: ${esc(PLAN_NAMES[sub.plan] || sub.plan)} · ${esc(sub.status)}${sub.current_period_end ? ` · hasta ${esc(fmtDate(sub.current_period_end))}` : ""}</div>` : ""}
@@ -1659,6 +1676,7 @@
           : `<div class="pro-muted">Inicia sesión para crear una agencia o unirte a una.</div>`}
         </div>`;
       $$("[data-ag]", body).forEach((el) => el.addEventListener("input", () => saveAgent({ [el.dataset.ag]: el.value })));
+      $("#ofTrial", body)?.addEventListener("click", () => P.startTrial());
       $("#ofCopyEmbed", body)?.addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(embed); showToast("Código copiado"); } catch (_) { showToast("Selecciona el código y cópialo a mano"); }
       });
@@ -2067,6 +2085,9 @@
 
     Object.assign(window.VVPro, { openOffice, openProspect, closeProspect, saveCurrentToCartera, _p2: { ll2utm, utm2ll, parseBuildings, applyFilters, buyerMatches } });
     loadRemoteProfile().then(refreshData).catch(() => {});
+    // Enlace directo a la Oficina (?oficina=plan), p. ej. desde precios.html
+    const ofParam = new URLSearchParams(location.search).get("oficina");
+    if (ofParam && /^[a-z]+$/.test(ofParam)) setTimeout(() => openOffice(ofParam), 900);
   };
   // =========================================================================
   // Parte 3: ficha pública para compartir (WhatsApp, enlace)

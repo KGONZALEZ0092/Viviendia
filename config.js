@@ -38,6 +38,9 @@ window.VIVIENDIA_CONFIG = {
   // false: todas las funciones Pro están desbloqueadas para todos.
   // true: las funciones Pro piden una suscripción activa (tabla subscriptions).
   requirePlan: false,
+  // Precios que se muestran en precios.html y en la Oficina (cámbialos por los tuyos)
+  prices: { pro: "29 €/mes", agencia: "79 €/mes" },
+  trialDays: 14,
   // Enlaces de pago de Stripe (Payment Links) y del portal de cliente
   stripe: {
     pro: "",
