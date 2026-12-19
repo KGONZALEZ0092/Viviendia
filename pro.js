@@ -1751,7 +1751,40 @@
       }
     }
 
+    // Parcelas catastrales de la zona (para encontrar solares sin edificar)
+    function parseParcels(text, toLatLng) {
+      if (/ExceptionReport|ExceptionText/i.test(text) && !/CadastralParcel/.test(text)) {
+        if (/No records/i.test(text)) return [];
+        throw new Error("El Catastro rechazó la consulta");
+      }
+      const doc = VV.parseXml(text);
+      if (doc.getElementsByTagName("parsererror").length) throw new Error("Respuesta no válida del Catastro");
+      return VV.xmlAll(doc, "CadastralParcel").map((cp) => {
+        const first = (n) => VV.xmlFirst(cp, n)?.textContent?.trim() || "";
+        const pos = first("posList").split(/\s+/).map(Number).filter(Number.isFinite);
+        const pts = [];
+        for (let i = 0; i + 1 < pos.length; i += 2) pts.push(toLatLng(pos[i], pos[i + 1]));
+        const c = pts.length ? [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length] : null;
+        return { rc: first("nationalCadastralReference") || first("localId"), area: parseFloat(first("areaValue")) || null, pts, c };
+      }).filter((p) => p.rc && p.c);
+    }
+    async function fetchParcelsTile(s, w, n, e) {
+      const z = utmZone((w + e) / 2);
+      const [x1, y1] = ll2utm(s, w, z), [x2, y2] = ll2utm(n, e, z), [x3, y3] = ll2utm(s, e, z), [x4, y4] = ll2utm(n, w, z);
+      const bb = [Math.min(x1, x4), Math.min(y1, y3), Math.max(x2, x3), Math.max(y2, y4)].map((v) => v.toFixed(1)).join(",");
+      const text = await VV.catFetch(`${VV.CAT_INSPIRE_BASE}/wfsCP.aspx?service=wfs&version=2.0.0&request=GetFeature&typenames=cp:CadastralParcel&bbox=${bb}&srsname=EPSG::258${z}`, { json: false, timeout: 25000, retries: 1 });
+      return parseParcels(text, (a, b) => utm2ll(a, b, z));
+    }
+    const isRustic = (rc) => /^\d{5}[A-Z]\d{8}/.test(String(rc || ""));
+    // Solar: parcela urbana sin ningún edificio del Catastro
+    function vacantParcels(parcels, buildings) {
+      const built = new Set(buildings.map((b) => String(b.rc).slice(0, 14)));
+      return parcels.filter((p) => !isRustic(p.rc) && !built.has(String(p.rc).slice(0, 14)))
+        .map((p) => ({ rc: p.rc, use: "solar", solar: true, year: null, dwellings: 0, units: 0, area: p.area, cond: "", pts: p.pts, c: p.c }));
+    }
+
     const PRESETS = {
+      solares: { label: "🟩 Solares sin edificar", mode: "solares", f: { areaMin: 100 } },
       casas: { label: "🏡 Casas grandes antiguas", f: { use: "1_residential", dwMin: 1, dwMax: 1, areaMin: 200, yearMax: 1985 } },
       rehab: { label: "🏚 Edificios a rehabilitar", f: { use: "1_residential", dwMin: 4, yearMax: 1965 } },
       sinviv: { label: "🏢 Edificios de un solo dueño", f: { use: "1_residential", dwMin: 2, unitsEqDw: true, yearMax: 1990 } },
@@ -1762,6 +1795,8 @@
     let ppLayer = null; // capa del mapa
     let ppData = [];    // edificios descargados
     let ppKey = "";
+    let ppParcels = []; // parcelas descargadas (modo solares)
+    let ppParcelKey = "";
     function ppFilters() {
       const g = (id) => num($(`#${id}`, pp)?.value);
       return { use: $("#ppUse", pp).value, yearMin: g("ppYmin"), yearMax: g("ppYmax"), dwMin: g("ppDmin"), dwMax: g("ppDmax"), areaMin: g("ppAmin"), areaMax: g("ppAmax"), cond: $("#ppCond", pp).value, unitsEqDw: pp.dataset.unitsEqDw === "1" };
@@ -1804,7 +1839,7 @@
             <label class="pro-field">m² construidos mín.<input id="ppAmin" inputmode="numeric" /></label>
             <label class="pro-field">m² construidos máx.<input id="ppAmax" inputmode="numeric" /></label>
           </div>
-          <div class="of-item-actions"><button type="button" class="pro-btn primary" id="ppRun">🔍 Buscar en la zona visible</button><button type="button" class="pro-btn ghost sm" id="ppCsv" disabled>⬇ CSV</button><button type="button" class="pro-btn ghost sm" id="ppClear">Limpiar</button></div>
+          <div class="of-item-actions"><button type="button" class="pro-btn primary" id="ppRun">🔍 Buscar en la zona visible</button><button type="button" class="pro-btn ghost sm" id="ppCsv" disabled>⬇ CSV</button><button type="button" class="pro-btn ghost sm" id="ppLetters" disabled>✉️ Cartas</button><button type="button" class="pro-btn ghost sm" id="ppClear">Limpiar</button></div>
           <div class="pro-muted" id="ppStatus">Mueve el mapa a la zona que quieres trabajar (un barrio o una urbanización) y pulsa Buscar.</div>
           <div class="pp-res" id="ppRes"></div>
           <div class="pro-muted">Datos públicos del Catastro (sin titulares). Úsalos para planificar buzoneo o visitas; respeta el RGPD y las listas Robinson.</div>
@@ -1818,13 +1853,15 @@
         $("#ppDmin", pp).value = f.dwMin ?? ""; $("#ppDmax", pp).value = f.dwMax ?? "";
         $("#ppAmin", pp).value = f.areaMin ?? ""; $("#ppAmax", pp).value = f.areaMax ?? "";
         pp.dataset.unitsEqDw = f.unitsEqDw ? "1" : "";
+        pp.dataset.mode = PRESETS[b.dataset.preset].mode || "";
         $$("[data-preset]", pp).forEach((x) => x.classList.toggle("ghost", x !== b));
-        if (ppData.length) showResults(); else runProspect();
+        if (ppData.length && (pp.dataset.mode !== "solares" || ppParcels.length)) showResults(); else runProspect();
       }));
-      $$("select, input", pp).forEach((el) => el.addEventListener("input", debounce(() => { pp.dataset.unitsEqDw = ""; if (ppData.length) showResults(); }, 350)));
+      $$("select, input", pp).forEach((el) => el.addEventListener("input", debounce(() => { pp.dataset.unitsEqDw = ""; if (el.id === "ppUse" || el.id === "ppCond") pp.dataset.mode = ""; if (ppData.length) showResults(); }, 350)));
       $("#ppRun", pp).addEventListener("click", runProspect);
-      $("#ppClear", pp).addEventListener("click", () => { ppData = []; ppKey = ""; ppLayer.clearLayers(); $("#ppRes", pp).innerHTML = ""; $("#ppStatus", pp).textContent = "Resultados borrados."; $("#ppCsv", pp).disabled = true; });
+      $("#ppClear", pp).addEventListener("click", () => { ppData = []; ppKey = ""; ppParcels = []; ppParcelKey = ""; $("#ppLetters", pp).disabled = true; ppLayer.clearLayers(); $("#ppRes", pp).innerHTML = ""; $("#ppStatus", pp).textContent = "Resultados borrados."; $("#ppCsv", pp).disabled = true; });
       $("#ppCsv", pp).addEventListener("click", exportCsv);
+      $("#ppLetters", pp).addEventListener("click", () => openLetters(pp._res || [], pp.dataset.mode === "solares"));
     }
     function closeProspect() {
       pp?.classList.remove("open");
@@ -1851,28 +1888,47 @@
         if (failed === tiles.length) { status.innerHTML = `<span style="color:var(--tx-err)">El Catastro no responde ahora mismo. Vuelve a intentarlo en unos minutos.</span>`; return; }
         ppData = [...byRc.values()];
         ppKey = key;
+        ppParcels = []; ppParcelKey = "";
         if (failed) showToast(`${failed} de ${tiles.length} partes de la zona no respondieron`);
+      }
+      if (pp.dataset.mode === "solares" && ppParcelKey !== key) {
+        const per = Math.max(1, Math.ceil(Math.sqrt(area / 0.5)));
+        const byRc = new Map();
+        let failed = 0, total = per * per;
+        for (let i = 0; i < per; i++) for (let j = 0; j < per; j++) {
+          status.textContent = `Consultando las parcelas del Catastro… ${i * per + j + 1}/${total}`;
+          try { (await fetchParcelsTile(s + (n - s) * i / per, w + (e - w) * j / per, s + (n - s) * (i + 1) / per, w + (e - w) * (j + 1) / per)).forEach((p) => byRc.set(p.rc, p)); } catch (_) { failed++; }
+        }
+        if (failed === total) { status.innerHTML = `<span style="color:var(--tx-err)">El Catastro no devuelve las parcelas ahora mismo. Vuelve a intentarlo en unos minutos.</span>`; return; }
+        ppParcels = [...byRc.values()];
+        ppParcelKey = key;
       }
       showResults();
     }
     function showResults() {
       const f = ppFilters();
-      let res = applyFilters(ppData, f);
-      if (f.unitsEqDw) res = res.filter((b) => b.units && b.dwellings && b.units <= b.dwellings + 2);
+      const solares = pp.dataset.mode === "solares";
+      let res = solares
+        ? vacantParcels(ppParcels, ppData).filter((p) => (!f.areaMin || (p.area || 0) >= f.areaMin) && (!f.areaMax || (p.area || 0) <= f.areaMax))
+        : applyFilters(ppData, f);
+      if (!solares && f.unitsEqDw) res = res.filter((b) => b.units && b.dwellings && b.units <= b.dwellings + 2);
       res.sort((a, b) => (b.area || 0) - (a.area || 0));
       const status = $("#ppStatus", pp);
-      status.textContent = `${fmtInt(res.length)} de ${fmtInt(ppData.length)} edificios cumplen los filtros${res.length > 300 ? " (se muestran los 300 más grandes)" : ""}.`;
+      status.textContent = solares
+        ? `${fmtInt(res.length)} solares urbanos sin edificar en la zona (de ${fmtInt(ppParcels.length)} parcelas). Compruébalos en la ficha: el Catastro puede no tener aún una obra reciente.`
+        : `${fmtInt(res.length)} de ${fmtInt(ppData.length)} edificios cumplen los filtros${res.length > 300 ? " (se muestran los 300 más grandes)" : ""}.`;
       const shown = res.slice(0, 300);
       ppLayer.clearLayers();
       const color = getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#a855f7";
       shown.forEach((bd) => {
-        const poly = L.polygon(bd.pts, { color, weight: 2, fillColor: color, fillOpacity: 0.35 }).addTo(ppLayer);
+        const col = bd.solar ? "#16a34a" : color;
+        const poly = L.polygon(bd.pts, { color: col, weight: 2, fillColor: col, fillOpacity: bd.solar ? 0.25 : 0.35, dashArray: bd.solar ? "5 4" : null }).addTo(ppLayer);
         poly.on("click", (ev) => { L.DomEvent.stopPropagation(ev); pickBuilding(bd); });
         bd._poly = poly;
       });
       $("#ppRes", pp).innerHTML = shown.map((bd, i) => `<div class="pp-item" data-i="${i}">
-          <b>${esc(USES[bd.use] || bd.use || "Edificio")} · ${bd.year ? esc(String(bd.year)) : "año ?"}</b>
-          <div>${esc(fmtInt(bd.area || 0))} m² · ${esc(String(bd.dwellings ?? 0))} viviendas · ${esc(String(bd.units ?? "?"))} inmuebles${bd.cond && bd.cond !== "functional" ? ` · ${bd.cond === "ruin" ? "ruina" : "deficiente"}` : ""}</div>
+          ${bd.solar ? `<b>🟩 Solar sin edificar</b><div>${esc(fmtInt(bd.area || 0))} m² de parcela</div>` : `<b>${esc(USES[bd.use] || bd.use || "Edificio")} · ${bd.year ? esc(String(bd.year)) : "año ?"}</b>
+          <div>${esc(fmtInt(bd.area || 0))} m² · ${esc(String(bd.dwellings ?? 0))} viviendas · ${esc(String(bd.units ?? "?"))} inmuebles${bd.cond && bd.cond !== "functional" ? ` · ${bd.cond === "ruin" ? "ruina" : "deficiente"}` : ""}</div>`}
           <div>RC ${esc(bd.rc)} <button type="button" class="pro-btn sm ghost" data-save="${i}" style="min-height:24px;padding:2px 8px;">💼</button></div>
         </div>`).join("");
       $$(".pp-item", pp).forEach((el) => el.addEventListener("click", (ev) => {
@@ -1881,6 +1937,7 @@
         pickBuilding(bd);
       }));
       $("#ppCsv", pp).disabled = !res.length;
+      $("#ppLetters", pp).disabled = !res.length;
       pp._res = res;
     }
     function pickBuilding(bd) {
@@ -1891,15 +1948,109 @@
     async function saveBuilding(bd) {
       const all = await Store.list("crm_properties").catch(() => []);
       if (all.some((p) => String(p.rc || "").slice(0, 14) === bd.rc.slice(0, 14))) { showToast("Ya está en tu cartera"); return; }
-      await Store.save("crm_properties", { rc: bd.rc, address: `Edificio ${bd.rc}`, municipio: "", lat: bd.c[0], lng: bd.c[1], status: "captacion", sup: bd.area, price: null,
-        owner_name: "", owner_phone: "", notes: `Prospección: ${USES[bd.use] || bd.use}, ${bd.year || "año ?"}, ${bd.dwellings ?? 0} viviendas.`, docs: {} });
+      await Store.save("crm_properties", { rc: bd.rc, address: `${bd.solar ? "Solar" : "Edificio"} ${bd.rc}`, municipio: "", lat: bd.c[0], lng: bd.c[1], status: "captacion", sup: bd.area, price: null,
+        owner_name: "", owner_phone: "", notes: bd.solar ? `Prospección: solar sin edificar, ${fmtInt(bd.area || 0)} m² de parcela.` : `Prospección: ${USES[bd.use] || bd.use}, ${bd.year || "año ?"}, ${bd.dwellings ?? 0} viviendas.`, docs: {} });
       showToast("💼 Añadido a tu cartera");
       refreshData();
     }
+    // ---------- cartas de captación (buzoneo) ----------
+    const LETTER_KEY = "viviendia_letter_v1";
+    const letterDefault = (solar) => solar
+      ? `Estimada propiedad:\n\nSoy {agente}, de {agencia}. Trabajo en {municipio} y tenemos promotores y particulares interesados en solares como el de {direccion}.\n\nSi se plantea venderlo, le preparo sin compromiso una valoración con datos oficiales de la zona. También puede calcular una estimación al momento escaneando el código QR.\n\nUn cordial saludo,`
+      : `Estimados vecinos y vecinas:\n\nSoy {agente}, de {agencia}. Trabajo en la zona de {direccion} y tenemos compradores buscando vivienda en {municipio}.\n\nSi en algún momento se plantean vender o alquilar, les preparo sin compromiso una valoración actualizada con datos oficiales de la zona. También pueden calcular una estimación al momento escaneando el código QR.\n\nUn cordial saludo,`;
+    function dnpAddress(data) {
+      const r = data?.consulta_dnprcResult;
+      const dt = r?.bico?.bi?.dt || r?.lrcdnp?.rcdnp?.[0]?.dt;
+      const d = dt?.locs?.lous?.lourb?.dir;
+      if (!dt) return null;
+      const cap = (t) => String(t || "").toLowerCase().replace(/(^|[\s/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+      const street = d ? `${cap(`${d.tv || ""} ${d.nv || ""}`).trim()} ${d.pnp && d.pnp !== "0" ? d.pnp : ""}`.trim() : "";
+      return { street, cp: dt.locs?.lous?.lourb?.dp || "", mun: cap(dt.nm || ""), prov: cap(dt.np || "") };
+    }
+    function openLetters(list, solar) {
+      if (!list.length) return;
+      const a = getAgent();
+      const free = currentPlan() === "free";
+      const max = Math.min(list.length, 60);
+      const box = openModal(`${head("✉️ Cartas de captación", "Una carta por edificio o solar, para buzoneo")}
+        <div class="pro-body"><div class="pro-card">
+          <label class="pro-field">Texto de la carta<textarea id="ltText" rows="9">${esc(LS.get(LETTER_KEY, {})[solar ? "solar" : "edif"] || letterDefault(solar))}</textarea></label>
+          <div class="pro-muted">Puedes usar {direccion}, {municipio}, {agente}, {agencia} y {telefono}: se sustituyen en cada carta.</div>
+          <div class="pro-grid2" style="margin-top:8px;">
+            <label class="pro-field">Cuántas cartas (de ${fmtInt(list.length)})<input id="ltN" inputmode="numeric" value="${max}" /></label>
+            <label class="pro-check" style="align-self:end;"><input type="checkbox" id="ltQr" checked /> Incluir QR a «¿Cuánto vale tu casa?»</label>
+          </div>
+          ${free ? `<div class="pro-note">Con el plan Gratis las cartas llevan la marca de Viviendia.</div>` : !(a.name || a.agency) ? `<div class="pro-note">Rellena «Mi marca» en la Oficina para que las cartas lleven tu nombre y teléfono.</div>` : ""}
+          <div class="pro-muted" style="margin-top:6px;">Se busca la dirección de cada edificio en el Catastro (unos segundos por cada 10). Las cartas van dirigidas a la propiedad, sin datos personales.</div>
+          <div class="of-item-actions" style="margin-top:8px;"><button type="button" class="pro-btn primary" id="ltGo">🖨️ Preparar cartas</button></div>
+          <div class="pro-muted" id="ltStatus"></div>
+        </div></div>`);
+      $("#ltGo", box).addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const text = $("#ltText", box).value.trim();
+        const all = LS.get(LETTER_KEY, {}); all[solar ? "solar" : "edif"] = text === letterDefault(solar) ? "" : text; LS.set(LETTER_KEY, all);
+        const n = Math.max(1, Math.min(list.length, 300, num($("#ltN", box).value) || max));
+        const withQr = $("#ltQr", box).checked;
+        const win = window.open("", "_blank");
+        if (!win) { showToast("Permite las ventanas emergentes para imprimir las cartas"); return; }
+        win.document.write(`<p style="font-family:sans-serif;padding:20px;">Preparando ${n} cartas…</p>`);
+        btn.disabled = true;
+        const items = list.slice(0, n);
+        const addrs = new Array(items.length);
+        let done = 0;
+        const worker = async () => {
+          while (true) {
+            const i = done++;
+            if (i >= items.length) return;
+            $("#ltStatus", box).textContent = `Buscando direcciones en el Catastro… ${Math.min(i + 1, items.length)}/${items.length}`;
+            try { addrs[i] = dnpAddress(await VV.catFetch(`${VV.CAT_JSON_BASE}/COVCCallejero.svc/json/Consulta_DNPRC?RefCat=${encodeURIComponent(String(items[i].rc).slice(0, 14))}`, { timeout: 15000, retries: 1 })); }
+            catch (_) { addrs[i] = null; }
+          }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+        const ok = items.map((it, i) => ({ it, ad: addrs[i] })).filter((x) => x.ad && x.ad.street);
+        btn.disabled = false;
+        if (!ok.length) { win.close(); $("#ltStatus", box).textContent = "El Catastro no ha devuelto direcciones ahora mismo. Vuelve a intentarlo en unos minutos."; return; }
+        $("#ltStatus", box).textContent = `${ok.length} cartas preparadas${ok.length < items.length ? ` (${items.length - ok.length} sin dirección en el Catastro)` : ""}.`;
+        const brand = !free && (a.name || a.agency);
+        const color = brand && /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : P.VV_GREEN;
+        const qr = withQr && window.VVPro.qrSvg ? window.VVPro.qrSvg(widgetUrl(), 260) : "";
+        const fill = (ad) => esc(text).replace(/\{direccion\}/g, esc(ad.street)).replace(/\{municipio\}/g, esc(ad.mun))
+          .replace(/\{agente\}/g, esc(brand ? a.name || a.agency : "su agente")).replace(/\{agencia\}/g, esc(brand ? a.agency || a.name : "Viviendia"))
+          .replace(/\{telefono\}/g, esc(a.phone || "")).replace(/\n/g, "<br>");
+        const today = new Date().toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+        const pages = ok.map(({ ad }) => `<section class="pg">
+            <div class="hd"><div>${brand && a.logo ? `<img src="${esc(a.logo)}" alt="">` : ""}<b>${esc(brand ? a.agency || a.name : "Viviendia")}</b></div>
+              <div class="ct">${esc([brand && a.agency && a.name ? a.name : "", a.phone, a.email, a.web].filter(Boolean).join(" · "))}</div></div>
+            <div class="to">A la atención de la propiedad<br>${esc(ad.street)}<br>${esc(`${ad.cp} ${ad.mun}`.trim())}${ad.prov && ad.prov !== ad.mun ? ` (${esc(ad.prov)})` : ""}</div>
+            <div class="dt">${esc(ad.mun)}, ${esc(today)}</div>
+            <div class="tx">${fill(ad)}</div>
+            <div class="sg">${esc(brand ? a.name || a.agency : "Viviendia")}${a.phone ? `<br>📞 ${esc(a.phone)}` : ""}</div>
+            ${qr ? `<div class="qr">${qr}<div>¿Cuánto vale su vivienda?<br><b>Escanee el código</b> y obtenga una estimación gratuita al momento.</div></div>` : ""}
+            <div class="ft">Si no desea recibir más comunicaciones, ${a.email ? `escriba a ${esc(a.email)}` : "comuníquelo a la agencia"} y no volveremos a dejarle cartas.</div>
+          </section>`).join("");
+        P.printInWindow(win, `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Cartas de captación</title><style>
+          @page { size: A4; margin: 0; } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: #111827; background: #e5e7eb; }
+          .pg { width: 210mm; height: 296mm; padding: 20mm 22mm; background: #fff; margin: 10px auto; position: relative; page-break-after: always; display: flex; flex-direction: column; }
+          .hd { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid ${color}; padding-bottom: 4mm; font-family: Arial, sans-serif; }
+          .hd b { color: ${color}; font-size: 6mm; } .hd img { max-height: 16mm; max-width: 50mm; display: block; } .ct { font-size: 3.2mm; color: #475569; text-align: right; }
+          .to { margin: 14mm 0 0 auto; width: 80mm; font-size: 4mm; line-height: 1.5; }
+          .dt { margin-top: 12mm; font-size: 3.8mm; text-align: right; }
+          .tx { margin-top: 8mm; font-size: 4.2mm; line-height: 1.6; }
+          .sg { margin-top: 8mm; font-size: 4.2mm; }
+          .qr { margin-top: auto; display: flex; align-items: center; gap: 6mm; border: 1px solid #d1d5db; border-radius: 3mm; padding: 4mm; font-family: Arial, sans-serif; font-size: 3.8mm; }
+          .qr svg { width: 32mm; height: 32mm; flex: 0 0 auto; }
+          .ft { margin-top: 5mm; font-size: 2.8mm; color: #6b7280; font-family: Arial, sans-serif; }
+          .print-bar { position: sticky; top: 0; background: #0f172a; color: #fff; padding: 10px; text-align: center; font-family: Arial, sans-serif; z-index: 2; }
+          @media print { body { background: #fff; } .pg { margin: 0; } .print-bar { display: none; } }
+        </style></head><body>${pages}</body></html>`);
+      });
+    }
     function exportCsv() {
       const res = pp._res || [];
-      const rows = [["referencia_catastral", "uso", "año", "m2_construidos", "viviendas", "inmuebles", "estado", "lat", "lng"],
-        ...res.map((b) => [b.rc, USES[b.use] || b.use, b.year ?? "", b.area ?? "", b.dwellings ?? "", b.units ?? "", b.cond, b.c[0].toFixed(6), b.c[1].toFixed(6)])];
+      const rows = [["referencia_catastral", "uso", "año", pp.dataset.mode === "solares" ? "m2_parcela" : "m2_construidos", "viviendas", "inmuebles", "estado", "lat", "lng"],
+        ...res.map((b) => [b.rc, b.solar ? "Solar sin edificar" : USES[b.use] || b.use, b.year ?? "", b.area ?? "", b.dwellings ?? "", b.units ?? "", b.cond, b.c[0].toFixed(6), b.c[1].toFixed(6)])];
       const csv = "\ufeff" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
