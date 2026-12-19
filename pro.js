@@ -140,33 +140,42 @@
 
     // ---------------------------------------------------------------- almacenamiento (Supabase o navegador)
     let remoteMissing = false;
-    function checkMissing(error) {
+    const missingTables = new Set();
+    function checkMissing(error, table) {
       const code = error?.code || "";
       if (code === "42P01" || code === "PGRST205" || code === "PGRST202" || /does not exist|schema cache/i.test(error?.message || "")) {
-        if (!remoteMissing) console.info("Viviendia Pro: faltan las tablas de supabase/schema_pro.sql; se guarda en este navegador.");
+        if (!remoteMissing) console.info("Viviendia Pro: faltan tablas de supabase/schema_pro.sql; se guarda en este navegador.");
         remoteMissing = true;
+        if (table) missingTables.add(table);
       }
     }
-    const useRemote = () => Boolean(VV.sb && VV.user && !remoteMissing);
+    const useRemote = (table) => Boolean(VV.sb && VV.user && (table ? !missingTables.has(table) : !remoteMissing));
     const lsKey = (table) => `viviendia_${table}_v1`;
     const Store = {
       async list(table) {
-        if (useRemote()) {
+        if (useRemote(table)) {
           const { data, error } = await VV.sb.from(table).select("*").order("created_at", { ascending: false });
           if (!error) return data || [];
-          checkMissing(error);
-          if (!remoteMissing) throw error;
+          checkMissing(error, table);
+          if (!missingTables.has(table)) throw error;
         }
         return LS.get(lsKey(table), []);
       },
       async save(table, row) {
         const now = new Date().toISOString();
         const rec = { ...row, id: row.id || uid(), updated_at: now, created_at: row.created_at || now };
-        if (useRemote()) {
-          const { data, error } = await VV.sb.from(table).upsert({ ...rec, owner_id: VV.user.id }).select().single();
-          if (!error) return data;
-          checkMissing(error);
-          if (!remoteMissing) throw error;
+        if (useRemote(table)) {
+          let payload = { ...rec, owner_id: VV.user.id };
+          for (let tries = 0; tries < 6; tries++) {
+            const { data, error } = await VV.sb.from(table).upsert(payload).select().single();
+            if (!error) return data;
+            // Columna nueva que aún no existe en la base de datos (falta volver a ejecutar schema_pro.sql): se guarda sin ella
+            const col = error.code === "PGRST204" && /'([^']+)' column/.exec(error.message || "")?.[1];
+            if (col && col in payload) { delete payload[col]; continue; }
+            checkMissing(error, table);
+            if (!missingTables.has(table)) throw error;
+            break;
+          }
         }
         const all = LS.get(lsKey(table), []);
         const i = all.findIndex((r) => r.id === rec.id);
@@ -175,11 +184,11 @@
         return rec;
       },
       async remove(table, id) {
-        if (useRemote()) {
+        if (useRemote(table)) {
           const { error } = await VV.sb.from(table).delete().eq("id", id);
           if (!error) return;
-          checkMissing(error);
-          if (!remoteMissing) throw error;
+          checkMissing(error, table);
+          if (!missingTables.has(table)) throw error;
         }
         LS.set(lsKey(table), LS.get(lsKey(table), []).filter((r) => r.id !== id));
       }
@@ -942,14 +951,185 @@
 
     // ---------- oficina ----------
     let officeTab = "resumen";
-    let cache = { props: [], buyers: [], leads: [] };
+    let cache = { props: [], buyers: [], leads: [], events: [] };
+    // ---------- agenda e historial ----------
+    const EV_KINDS = [["visita", "🏠 Visita"], ["llamada", "📞 Llamada"], ["nota", "📝 Nota"], ["precio", "💶 Cambio de precio"], ["estado", "🔄 Cambio de estado"], ["email", "✉️ Email"]];
+    const evIcon = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].split(" ")[0];
+    const evLabel = (k) => (EV_KINDS.find(([x]) => x === k) || EV_KINDS[2])[1].slice(3);
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const dayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${pad2(x.getMonth() + 1)}-${pad2(x.getDate())}`; };
+    const hhmm = (d) => { const x = new Date(d); return `${pad2(x.getHours())}:${pad2(x.getMinutes())}`; };
+    const isAppt = (e) => e.kind === "visita" || e.kind === "llamada";
+    const propName = (id) => cache.props.find((p) => p.id === id)?.address || "";
+    const buyerName = (id) => cache.buyers.find((b) => b.id === id)?.name || "";
+    function dayTitle(k) {
+      const t = dayKey(Date.now()), tm = dayKey(Date.now() + 86400000);
+      if (k === t) return "Hoy";
+      if (k === tm) return "Mañana";
+      const [y, m, d] = k.split("-").map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+    }
+    async function logEvent(ev) {
+      try { await Store.save("crm_events", { kind: "nota", at: new Date().toISOString(), title: "", text: "", done: true, property_id: null, buyer_id: null, duration: null, ...ev }); }
+      catch (err) { console.warn("No se pudo guardar el historial", err); }
+    }
+    function icsFor(e) {
+      const st = new Date(e.at), en = new Date(st.getTime() + (e.duration || 30) * 60000);
+      const f = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+      const escI = (s) => String(s || "").replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+      const loc = propName(e.property_id);
+      const desc = [buyerName(e.buyer_id) ? `Comprador: ${buyerName(e.buyer_id)}` : "", e.text].filter(Boolean).join("\n");
+      const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Viviendia//Agenda//ES", "BEGIN:VEVENT", `UID:${e.id}@viviendia`, `DTSTAMP:${f(new Date())}`,
+        `DTSTART:${f(st)}`, `DTEND:${f(en)}`, `SUMMARY:${escI(e.title || evLabel(e.kind))}`, loc ? `LOCATION:${escI(loc)}` : "", desc ? `DESCRIPTION:${escI(desc)}` : "",
+        "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Recordatorio", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+      a.download = `${(e.title || "cita").replace(/[^\wáéíóúñü -]/gi, "").slice(0, 40) || "cita"}.ics`;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }
+    function eventForm(e = {}) {
+      const at = e.at ? new Date(e.at) : new Date(Math.ceil(Date.now() / 1800000) * 1800000 + 86400000);
+      const kinds = EV_KINDS.filter(([k]) => ["visita", "llamada", "nota"].includes(k) || k === e.kind);
+      return `<form class="pro-card" id="ofEvForm">
+        <h3>${e.id ? "Editar" : "Nueva cita o nota"}</h3>
+        <div class="pro-grid3">
+          <label class="pro-field">Tipo<select name="kind">${kinds.map(([k, l]) => `<option value="${k}" ${(e.kind || "visita") === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+          <label class="pro-field">Fecha<input type="date" name="date" value="${dayKey(at)}" required /></label>
+          <label class="pro-field">Hora<input type="time" name="time" value="${hhmm(at)}" step="300" /></label>
+          <label class="pro-field">Inmueble<select name="property_id"><option value="">—</option>${cache.props.map((p) => `<option value="${esc(p.id)}" ${e.property_id === p.id ? "selected" : ""}>${esc(p.address || p.rc || "Inmueble")}</option>`).join("")}</select></label>
+          <label class="pro-field">Comprador<select name="buyer_id"><option value="">—</option>${cache.buyers.map((b) => `<option value="${esc(b.id)}" ${e.buyer_id === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>
+          <label class="pro-field">Duración (min)<input name="duration" inputmode="numeric" value="${esc(e.duration ?? 30)}" /></label>
+        </div>
+        <label class="pro-field">Título<input name="title" maxlength="200" value="${esc(e.title || "")}" placeholder="Ej.: Visita con Ana al piso de Alella" /></label>
+        <label class="pro-field">Notas<textarea name="text" rows="3" maxlength="4000">${esc(e.text || "")}</textarea></label>
+        <div class="of-item-actions"><button type="submit" class="pro-btn primary">Guardar</button><button type="button" class="pro-btn ghost" data-of-back>Cancelar</button></div>
+      </form>`;
+    }
+    function editEvent(body, back, e = {}) {
+      body.innerHTML = eventForm(e);
+      $("[data-of-back]", body).addEventListener("click", back);
+      $("#ofEvForm", body).addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const f = new FormData(ev.target);
+        const [y, m, d] = String(f.get("date")).split("-").map(Number);
+        const [hh, mm] = String(f.get("time") || "09:00").split(":").map(Number);
+        const kind = f.get("kind");
+        const dur = Math.min(600, Math.max(5, num(f.get("duration")) || 30));
+        const title = String(f.get("title") || "").trim() || [evLabel(kind), propName(f.get("property_id")), buyerName(f.get("buyer_id"))].filter(Boolean).join(" · ");
+        try {
+          await Store.save("crm_events", { ...e, kind, at: new Date(y, m - 1, d, hh || 0, mm || 0).toISOString(), duration: isAppt({ kind }) ? dur : null,
+            property_id: f.get("property_id") || null, buyer_id: f.get("buyer_id") || null, title, text: f.get("text"), done: kind === "nota" ? true : Boolean(e.done) });
+          showToast("Guardado");
+        } catch (err) { showToast(`No se pudo guardar: ${err.message || err}`); }
+        await refreshData();
+        back();
+      });
+    }
+    function eventRow(e, { showDay = false } = {}) {
+      const ctx = [propName(e.property_id) && `🏠 ${propName(e.property_id)}`, buyerName(e.buyer_id) && `👤 ${buyerName(e.buyer_id)}`].filter(Boolean).join(" · ");
+      const late = isAppt(e) && !e.done && new Date(e.at) < new Date();
+      return `<div class="ag-ev ${e.done && isAppt(e) ? "done" : ""} ${late ? "late" : ""}" data-ev="${esc(e.id)}">
+        <div class="ag-time">${showDay ? `${esc(new Date(e.at).toLocaleDateString("es-ES"))}<br/>` : ""}${esc(hhmm(e.at))}</div>
+        <div class="ag-main"><b>${evIcon(e.kind)} ${esc(e.title || evLabel(e.kind))}</b>${ctx ? `<div class="of-item-meta">${esc(ctx)}</div>` : ""}${e.text ? `<div class="of-item-meta">${esc(e.text)}</div>` : ""}</div>
+        <div class="ag-acts">
+          ${isAppt(e) ? `<button type="button" class="pro-btn sm ${e.done ? "ghost" : ""}" data-done title="Marcar como hecha">${e.done ? "↺" : "✓"}</button><button type="button" class="pro-btn sm ghost" data-ics title="Añadir a mi calendario">📅</button>` : ""}
+          <button type="button" class="pro-btn sm ghost" data-ev-edit title="Editar">✏️</button>
+          <button type="button" class="pro-btn sm danger" data-ev-del title="Borrar">🗑</button>
+        </div>
+      </div>`;
+    }
+    function bindEventRows(root, rerender, body) {
+      $$("[data-ev]", root).forEach((el) => {
+        const e = cache.events.find((x) => x.id === el.dataset.ev);
+        if (!e) return;
+        $("[data-done]", el)?.addEventListener("click", async () => { await Store.save("crm_events", { ...e, done: !e.done }); await refreshData(); rerender(); });
+        $("[data-ics]", el)?.addEventListener("click", () => icsFor(e));
+        $("[data-ev-edit]", el)?.addEventListener("click", () => editEvent(body, rerender, e));
+        $("[data-ev-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar esta entrada?")) return; await Store.remove("crm_events", e.id); await refreshData(); rerender(); });
+      });
+    }
+    let agView = "proximas", agMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), agDay = null;
+    function renderAgenda(body, box) {
+      const rerender = () => renderAgenda(body, box);
+      const appts = cache.events.filter(isAppt).sort((a, b) => new Date(a.at) - new Date(b.at));
+      const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+      const late = appts.filter((e) => !e.done && new Date(e.at) < startToday);
+      const upcoming = appts.filter((e) => new Date(e.at) >= startToday);
+      let content = "";
+      if (agView === "proximas") {
+        const groups = {};
+        upcoming.slice(0, 80).forEach((e) => { (groups[dayKey(e.at)] ||= []).push(e); });
+        content = `${late.length ? `<div class="ag-day"><h4 class="ag-late">⚠️ Pendientes de días anteriores</h4>${late.map((e) => eventRow(e, { showDay: true })).join("")}</div>` : ""}
+          ${Object.keys(groups).length ? Object.entries(groups).map(([k, list]) => `<div class="ag-day"><h4>${esc(dayTitle(k))}</h4>${list.map((e) => eventRow(e)).join("")}</div>`).join("")
+            : `<div class="of-empty">No tienes citas próximas. Pulsa «➕ Nueva cita» para apuntar una visita o una llamada.</div>`}`;
+      } else {
+        const y = agMonth.getFullYear(), m = agMonth.getMonth();
+        const first = (new Date(y, m, 1).getDay() + 6) % 7; // lunes = 0
+        const days = new Date(y, m + 1, 0).getDate();
+        const byDay = {};
+        appts.forEach((e) => { (byDay[dayKey(e.at)] ||= []).push(e); });
+        const todayK = dayKey(Date.now());
+        let cells = "";
+        for (let i = 0; i < first; i++) cells += `<div class="ag-cell empty"></div>`;
+        for (let d = 1; d <= days; d++) {
+          const k = `${y}-${pad2(m + 1)}-${pad2(d)}`;
+          const list = byDay[k] || [];
+          cells += `<button type="button" class="ag-cell ${k === todayK ? "today" : ""} ${k === agDay ? "sel" : ""}" data-day="${k}"><span>${d}</span>${list.slice(0, 3).map((e) => `<i class="ag-dot k-${e.kind} ${e.done ? "done" : ""}">${esc(hhmm(e.at))} ${esc((e.title || "").slice(0, 18))}</i>`).join("")}${list.length > 3 ? `<i class="ag-more">+${list.length - 3}</i>` : ""}</button>`;
+        }
+        const sel = agDay ? (byDay[agDay] || []) : [];
+        content = `<div class="ag-month-head"><button type="button" class="pro-btn sm ghost" data-mprev>‹</button><b>${esc(agMonth.toLocaleDateString("es-ES", { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase()))}</b><button type="button" class="pro-btn sm ghost" data-mnext>›</button></div>
+          <div class="ag-grid">${["L", "M", "X", "J", "V", "S", "D"].map((d) => `<div class="ag-wd">${d}</div>`).join("")}${cells}</div>
+          ${agDay ? `<div class="ag-day"><h4>${esc(dayTitle(agDay))}</h4>${sel.length ? sel.map((e) => eventRow(e)).join("") : `<div class="pro-muted">Sin citas este día.</div>`}</div>` : ""}`;
+      }
+      body.innerHTML = `
+        <div class="of-toolbar">
+          <button type="button" class="pro-btn sm" data-new-ev>➕ Nueva cita</button>
+          <div class="set-seg ag-seg"><button type="button" data-agv="proximas" class="${agView === "proximas" ? "on" : ""}">Próximas</button><button type="button" data-agv="mes" class="${agView === "mes" ? "on" : ""}">Mes</button></div>
+          <span class="pro-muted">📅 en cada cita la añade a tu calendario (Google, Apple, Outlook).</span>
+        </div>
+        ${content}
+        <div style="margin-top:10px;">${storageNote()}</div>`;
+      $("[data-new-ev]", body).addEventListener("click", () => {
+        const pre = agView === "mes" && agDay ? { at: new Date(`${agDay}T10:00`).toISOString() } : {};
+        editEvent(body, rerender, pre);
+      });
+      $$("[data-agv]", body).forEach((b) => b.addEventListener("click", () => { agView = b.dataset.agv; rerender(); }));
+      $("[data-mprev]", body)?.addEventListener("click", () => { agMonth = new Date(agMonth.getFullYear(), agMonth.getMonth() - 1, 1); agDay = null; rerender(); });
+      $("[data-mnext]", body)?.addEventListener("click", () => { agMonth = new Date(agMonth.getFullYear(), agMonth.getMonth() + 1, 1); agDay = null; rerender(); });
+      $$("[data-day]", body).forEach((c) => c.addEventListener("click", () => { agDay = c.dataset.day; rerender(); }));
+      bindEventRows(body, rerender, body);
+    }
+    // Historial de un inmueble o de un comprador, desplegable dentro de su tarjeta
+    function toggleHistory(el, filter, rerender, body, preset) {
+      const box = $("[data-hist]", el);
+      if (!box) return;
+      if (!box.hidden) { box.hidden = true; return; }
+      const list = cache.events.filter(filter).sort((a, b) => new Date(b.at) - new Date(a.at));
+      box.hidden = false;
+      box.innerHTML = `<div class="ag-quick"><input class="pro-input" data-qnote placeholder="Añadir una nota rápida…" maxlength="1000" /><button type="button" class="pro-btn sm" data-qadd>Añadir</button><button type="button" class="pro-btn sm ghost" data-qvisit>➕ Cita</button></div>
+        ${list.length ? list.map((e) => eventRow(e, { showDay: true })).join("") : `<div class="pro-muted">Sin historial todavía.</div>`}`;
+      const add = async () => {
+        const t = $("[data-qnote]", box).value.trim();
+        if (!t) return;
+        await logEvent({ ...preset, kind: "nota", text: t, title: "Nota" });
+        await refreshData();
+        rerender();
+      };
+      $("[data-qadd]", box).addEventListener("click", add);
+      $("[data-qnote]", box).addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); add(); } });
+      $("[data-qvisit]", box).addEventListener("click", () => editEvent(body, rerender, { kind: "visita", ...preset }));
+      bindEventRows(box, rerender, body);
+    }
+
     async function refreshData() {
-      const [props, buyers, leads] = await Promise.all([
+      const [props, buyers, leads, events] = await Promise.all([
         Store.list("crm_properties").catch(() => []),
         Store.list("crm_buyers").catch(() => []),
-        Store.list("leads").catch(() => [])
+        Store.list("leads").catch(() => []),
+        Store.list("crm_events").catch(() => [])
       ]);
-      cache = { props, buyers, leads };
+      cache = { props, buyers, leads, events };
       updateNavBadge();
       return cache;
     }
@@ -975,6 +1155,7 @@
       const box = openModal(`${head("💼 Oficina", useRemote() ? "Tu cuenta" : "Guardado en este navegador")}
         <div class="of-tabs" id="ofTabs">
           <button type="button" class="of-tab" data-oft="resumen">Resumen</button>
+          <button type="button" class="of-tab" data-oft="agenda">Agenda</button>
           <button type="button" class="of-tab" data-oft="cartera">Cartera</button>
           <button type="button" class="of-tab" data-oft="compradores">Compradores</button>
           <button type="button" class="of-tab" data-oft="contactos">Contactos web</button>
@@ -992,31 +1173,36 @@
       $$("[data-oft]", box).forEach((b) => {
         b.classList.toggle("active", b.dataset.oft === officeTab);
         const n = b.dataset.oft === "compradores" ? cache.buyers.reduce((a, x) => a + newMatches(x).length, 0)
-          : b.dataset.oft === "contactos" ? cache.leads.filter((l) => !l.seen).length : 0;
+          : b.dataset.oft === "contactos" ? cache.leads.filter((l) => !l.seen).length
+          : b.dataset.oft === "agenda" ? cache.events.filter((e) => isAppt(e) && !e.done && dayKey(e.at) <= dayKey(Date.now())).length : 0;
         b.querySelector(".badge")?.remove();
         if (n) b.insertAdjacentHTML("beforeend", `<span class="badge">${n}</span>`);
       });
       const body = $("#ofBody", box);
-      const gated = { cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación" };
+      const gated = { agenda: "Agenda y visitas", cartera: "Cartera de inmuebles", compradores: "Compradores y avisos", contactos: "Widget de captación" };
       if (gated[officeTab] && currentPlan() === "free") {
         body.innerHTML = `<div class="pro-card"><h3>🔒 ${esc(gated[officeTab])}</h3><p class="pro-muted" style="margin:0;">Disponible en el plan Pro.</p><div><button type="button" class="pro-btn primary" data-oft-go="plan">Ver planes</button></div></div>`;
         $("[data-oft-go]", body)?.addEventListener("click", () => { officeTab = "plan"; renderTab(box); });
         return;
       }
-      ({ resumen: renderResumen, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan }[officeTab] || renderResumen)(body, box);
+      ({ resumen: renderResumen, agenda: renderAgenda, cartera: renderCartera, compradores: renderCompradores, contactos: renderContactos, herramientas: renderHerramientas, plan: renderPlan }[officeTab] || renderResumen)(body, box);
     }
 
     function renderResumen(body, box) {
       const active = cache.props.filter((p) => !["vendido", "descartado"].includes(p.status));
       const nm = cache.buyers.reduce((a, b) => a + newMatches(b).length, 0);
       const nl = cache.leads.filter((l) => !l.seen).length;
+      const todayAppts = cache.events.filter((e) => isAppt(e) && dayKey(e.at) === dayKey(Date.now()));
+      const nextAppts = cache.events.filter((e) => isAppt(e) && !e.done && new Date(e.at) >= new Date(Date.now() - 3600000)).sort((a, b) => new Date(a.at) - new Date(b.at)).slice(0, 4);
       body.innerHTML = `
         <div class="of-kpis">
           <div class="of-kpi"><b>${active.length}</b><span>Inmuebles activos</span></div>
           <div class="of-kpi"><b>${cache.props.filter((p) => p.status === "captacion").length}</b><span>En captación</span></div>
           <div class="of-kpi"><b>${cache.buyers.length}</b><span>Compradores · ${nm} coincidencias nuevas</span></div>
           <div class="of-kpi"><b>${cache.leads.length}</b><span>Contactos web · ${nl} sin ver</span></div>
+          <div class="of-kpi"><b>${todayAppts.length}</b><span>Citas hoy</span></div>
         </div>
+        ${nextAppts.length ? `<div class="pro-card" style="margin-top:10px;"><h3>Próximas citas</h3>${nextAppts.map((e) => `<div class="pro-row"><span>${evIcon(e.kind)} ${esc(e.title || evLabel(e.kind))}</span><strong>${esc(dayTitle(dayKey(e.at)))} · ${esc(hhmm(e.at))}</strong></div>`).join("")}<div style="margin-top:6px;"><button type="button" class="pro-btn sm ghost" data-act="agenda">Ver agenda</button></div></div>` : ""}
         <div class="pro-card" style="margin-top:10px;">
           <h3>Acciones rápidas</h3>
           <div class="of-item-actions">
@@ -1036,6 +1222,7 @@
         else if (a === "buyer") { officeTab = "compradores"; renderTab(box); $("[data-new-buyer]", box)?.click(); }
         else if (a === "prospect") { closeModal(); openProspect(); }
         else if (a === "calc") window.VVPro.openCalculators();
+        else if (a === "agenda") { officeTab = "agenda"; renderTab(box); }
       }));
     }
 
@@ -1063,9 +1250,11 @@
             <div class="of-item-actions">
               <select class="pro-input" data-st style="max-width:170px;min-height:30px;padding:4px 8px;font-size:0.76rem;">${STATUS.map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               ${Number.isFinite(+p.lat) && p.lat ? `<button type="button" class="pro-btn sm" data-go>📍 Mapa</button><button type="button" class="pro-btn sm" data-rep>📄 Informe</button><button type="button" class="pro-btn sm" data-share>📤 Compartir</button>` : ""}
+              <button type="button" class="pro-btn sm ghost" data-hist-btn>🕘 Historial (${cache.events.filter((e) => e.property_id === p.id).length})</button>
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
             </div>
+            <div class="ag-hist" data-hist hidden></div>
           </div>`).join("") : `<div class="of-empty">${cache.props.length ? "Ningún inmueble con ese filtro." : "Tu cartera está vacía. Abre una parcela en el mapa y pulsa «💼 Guardar en cartera», o añade uno a mano."}</div>`}</div>
         <div style="margin-top:10px;">${storageNote()}</div>`;
       const rerender = () => renderCartera(body, box);
@@ -1075,7 +1264,13 @@
       $("#ofAddMan", body).addEventListener("click", () => editProperty(body, box, {}));
       $$(".of-item", body).forEach((el) => {
         const p = cache.props.find((x) => x.id === el.dataset.id);
-        $("[data-st]", el)?.addEventListener("change", async (e) => { await Store.save("crm_properties", { ...p, status: e.target.value }); await refreshData(); rerender(); });
+        $("[data-st]", el)?.addEventListener("change", async (e) => {
+          const to = e.target.value;
+          await Store.save("crm_properties", { ...p, status: to });
+          await logEvent({ kind: "estado", property_id: p.id, title: `Estado: ${statusLabel(p.status)} → ${statusLabel(to)}` });
+          await refreshData(); rerender();
+        });
+        $("[data-hist-btn]", el)?.addEventListener("click", () => toggleHistory(el, (x) => x.property_id === p.id, rerender, body, { property_id: p.id }));
         $("[data-go]", el)?.addEventListener("click", () => goToParcel(p.lat, p.lng, p.rc));
         $("[data-rep]", el)?.addEventListener("click", async () => { await goToParcel(p.lat, p.lng, p.rc); if (await waitForFicha(p.rc)) window.VVPro.openReport(); else showToast("No se pudo cargar la ficha del Catastro"); });
         $("[data-share]", el)?.addEventListener("click", async () => {
@@ -1096,8 +1291,11 @@
         const docs = {};
         $$("[data-pdoc]", body).forEach((c) => { docs[c.dataset.pdoc] = c.checked; });
         try {
-          await Store.save("crm_properties", { ...p, address: f.get("address"), municipio: f.get("municipio"), rc: String(f.get("rc") || "").toUpperCase().trim(),
+          const saved = await Store.save("crm_properties", { ...p, address: f.get("address"), municipio: f.get("municipio"), rc: String(f.get("rc") || "").toUpperCase().trim(),
             status: f.get("status"), price: num(f.get("price")), sup: num(f.get("sup")), owner_name: f.get("owner_name"), owner_phone: f.get("owner_phone"), notes: f.get("notes"), docs });
+          const pid = saved?.id || p.id;
+          if (p.id && (num(p.price) || null) !== (num(f.get("price")) || null)) await logEvent({ kind: "precio", property_id: pid, title: `Precio: ${p.price ? eur(+p.price) : "sin precio"} → ${num(f.get("price")) ? eur(num(f.get("price"))) : "sin precio"}` });
+          if (p.id && p.status !== f.get("status")) await logEvent({ kind: "estado", property_id: pid, title: `Estado: ${statusLabel(p.status)} → ${statusLabel(f.get("status"))}` });
           showToast("Guardado");
         } catch (err) { showToast(`No se pudo guardar: ${err.message || err}`); }
         await refreshData();
@@ -1120,10 +1318,12 @@
             <div class="of-item-actions">
               <button type="button" class="pro-btn sm" data-matches ${all.length ? "" : "disabled"}>🏠 Ver coincidencias</button>
               ${nw.length ? `<button type="button" class="pro-btn sm ghost" data-seen>✓ Marcar como vistas</button>` : ""}
+              <button type="button" class="pro-btn sm ghost" data-hist-btn>🕘 Historial (${cache.events.filter((e) => e.buyer_id === b.id).length})</button>
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
             </div>
             <div class="of-list" data-mlist hidden></div>
+            <div class="ag-hist" data-hist hidden></div>
           </div>`;
         }).join("") : `<div class="of-empty">Aún no tienes compradores. Añade lo que busca cada uno y te avisaremos cuando entre un inmueble que encaje.</div>`}</div>
         <div style="margin-top:10px;">${storageNote()}</div>`;
@@ -1139,6 +1339,7 @@
             <strong>${esc(eur(i.price))}${i.op === "alquilar" ? "/mes" : ""}<br/><button type="button" class="pro-btn sm ghost" data-golist="${esc(i.lat)},${esc(i.lng)}">📍</button></strong></div>`).join("");
           $$("[data-golist]", ml).forEach((g) => g.addEventListener("click", () => { const [la, ln] = g.dataset.golist.split(",").map(Number); closeModal(); VV.setAppMode("viviendia"); setTimeout(() => VV.map.setView([la, ln], 17), 200); }));
         });
+        $("[data-hist-btn]", el)?.addEventListener("click", () => toggleHistory(el, (x) => x.buyer_id === b.id, rerender, body, { buyer_id: b.id }));
         $("[data-seen]", el)?.addEventListener("click", async () => { await Store.save("crm_buyers", { ...b, seen_ids: buyerMatches(b).map((i) => String(i.id)) }); await refreshData(); rerender(); });
         $("[data-edit]", el)?.addEventListener("click", () => editBuyer(body, box, b));
         $("[data-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar este comprador?")) return; await Store.remove("crm_buyers", b.id); await refreshData(); rerender(); });
@@ -1180,7 +1381,7 @@
       $$(".of-item", body).forEach((el) => {
         const l = cache.leads.find((x) => x.id === el.dataset.id);
         const markSeen = async () => {
-          if (useRemote()) await VV.sb.from("leads").update({ seen: true }).eq("id", l.id);
+          if (useRemote("leads")) await VV.sb.from("leads").update({ seen: true }).eq("id", l.id);
           else LS.set("viviendia_leads_v1", LS.get("viviendia_leads_v1", []).map((x) => (x.id === l.id ? { ...x, seen: true } : x)));
         };
         $("[data-seen]", el)?.addEventListener("click", async () => { await markSeen(); await refreshData(); rerender(); });
@@ -1194,7 +1395,7 @@
         });
         $("[data-del]", el)?.addEventListener("click", async () => {
           if (!confirm("¿Borrar este contacto?")) return;
-          if (useRemote()) await VV.sb.from("leads").delete().eq("id", l.id);
+          if (useRemote("leads")) await VV.sb.from("leads").delete().eq("id", l.id);
           else LS.set("viviendia_leads_v1", LS.get("viviendia_leads_v1", []).filter((x) => x.id !== l.id));
           await refreshData();
           rerender();
