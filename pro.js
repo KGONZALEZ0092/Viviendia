@@ -829,7 +829,7 @@
     window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA } };
     const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
-      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, valuation, getRc, sameSpot, VV_LOGO_SVG };
+      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
     window.__vvProPart2?.(P);
     window.__vvProPart3?.(P);
   }
@@ -1431,12 +1431,15 @@
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="report" ${state.catastro ? "" : "disabled"}>Abrir con la parcela actual</button></div></div>
         <div class="of-item"><div class="of-item-title">🎯 Prospección</div><div class="of-item-meta">Encuentra edificios por año, uso, superficie y número de viviendas en la zona del mapa (datos del Catastro).</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="prospect">Abrir en el mapa</button></div></div>
+        <div class="of-item"><div class="of-item-title">📤 Fichas compartidas</div><div class="of-item-meta">Los enlaces que has enviado por WhatsApp y cuántas veces se ha abierto cada uno.</div>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="shares">Ver mis fichas</button></div></div>
         <div class="of-item"><div class="of-item-title">🧮 Calculadoras</div><div class="of-item-meta">Gastos de compraventa por comunidad, cuota de hipoteca y rentabilidad.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="calc">Abrir</button></div></div>
       </div>`;
       $$("[data-t]", body).forEach((b) => b.addEventListener("click", () => {
         if (b.dataset.t === "report") { closeModal(); window.VVPro.openReport(); }
         else if (b.dataset.t === "prospect") { closeModal(); openProspect(); }
+        else if (b.dataset.t === "shares") window.VVPro.openSharedList();
         else window.VVPro.openCalculators();
       }));
     }
@@ -1770,8 +1773,121 @@
   // Parte 3: ficha pública para compartir (WhatsApp, enlace)
   // =========================================================================
   window.__vvProPart3 = function (P) {
-    const { VV, $, LS, num, eur, openModal, head, currentPlan, getAgent, valuation, getRc, sameSpot } = P;
+    const { VV, $, $$, LS, num, eur, openModal, head, currentPlan, getAgent, valuation, getRc, sameSpot, printInWindow, VV_LOGO_SVG, VV_GREEN } = P;
     const { state, esc, fmtInt, showToast } = VV;
+    const LOCAL_SHARES = "viviendia_shares_v1";
+
+    // ---------- QR (vendor/qrcode.js, MIT) ----------
+    function qrSvg(text, px = 320) {
+      if (typeof window.qrcode !== "function") return "";
+      for (const lvl of ["M", "L"]) {
+        try {
+          const q = window.qrcode(0, lvl);
+          q.addData(text);
+          q.make();
+          const n = q.getModuleCount();
+          const cell = Math.max(1, Math.floor(px / (n + 8)));
+          return q.createSvgTag({ cellSize: cell, margin: cell * 4, scalable: true });
+        } catch (_) { /* demasiado largo para este nivel */ }
+      }
+      return "";
+    }
+
+    // ---------- cartel «Se vende» con QR ----------
+    function openPoster(url, snap, o) {
+      const win = window.open("", "_blank");
+      if (!win) { showToast("Permite las ventanas emergentes para imprimir el cartel"); return; }
+      const ag = snap.agent;
+      const color = ag?.color || VV_GREEN;
+      const big = o.op === "alquiler" ? "SE ALQUILA" : o.op === "info" ? "INFORMACIÓN" : "SE VENDE";
+      const sup = (snap.cat || []).find(([k]) => k === "Superficie construida")?.[1];
+      const facts = [o.facts, sup && !/parcela/i.test(o.facts || "") ? sup : ""].filter(Boolean).join(" · ");
+      const phone = o.phone || ag?.phone || "";
+      const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Cartel · ${esc(snap.title || snap.dir || "Inmueble")}</title>
+        <style>
+          @page { size: A4 portrait; margin: 0; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #0f172a; }
+          .page { width: 210mm; height: 296mm; display: flex; flex-direction: column; margin: 0 auto; background: #fff; }
+          .band { background: ${color}; color: #fff; text-align: center; font-weight: 900; font-size: 33mm; line-height: 1; padding: 16mm 0 14mm; letter-spacing: -0.5mm; white-space: nowrap; }
+          .band.small { font-size: 24mm; }
+          .mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6mm 14mm; text-align: center; gap: 4mm; }
+          .title { font-size: 9mm; font-weight: 800; line-height: 1.15; }
+          .facts { font-size: 6.5mm; color: #334155; }
+          .price { font-size: 16mm; font-weight: 900; color: ${color}; }
+          .qr svg { width: 72mm; height: 72mm; }
+          .scan { font-size: 5mm; color: #475569; }
+          .foot { border-top: 2mm solid ${color}; padding: 7mm 14mm; display: flex; align-items: center; justify-content: space-between; gap: 8mm; }
+          .phone { font-size: 17mm; font-weight: 900; letter-spacing: -0.5mm; }
+          .who { font-size: 6mm; font-weight: 800; text-align: right; }
+          .who img { max-height: 18mm; max-width: 60mm; display: block; margin-left: auto; }
+          .who svg { width: 16mm; height: 16mm; vertical-align: middle; }
+          .print-bar { position: sticky; top: 0; background: #0f172a; color: #fff; padding: 10px; display: flex; gap: 10px; align-items: center; justify-content: center; font-size: 14px; }
+          .print-bar button { font-size: 14px; padding: 6px 12px; cursor: pointer; }
+          @media print { .print-bar { display: none; } }
+          @media screen { body { background: #e2e8f0; } .page { box-shadow: 0 2px 12px rgba(0,0,0,.2); margin: 12px auto; } }
+        </style></head><body>
+        <div class="page">
+          <div class="band ${big.length > 9 ? "small" : ""}">${esc(big)}</div>
+          <div class="mid">
+            <div class="title">${esc(snap.title || snap.dir || "")}</div>
+            ${facts ? `<div class="facts">${esc(facts)}</div>` : ""}
+            ${snap.price && o.posterPrice ? `<div class="price">${esc(eur(snap.price))}${o.op === "alquiler" ? "/mes" : ""}</div>` : ""}
+            <div class="qr">${qrSvg(url)}</div>
+            <div class="scan">📱 Escanea el código para ver fotos, datos y ubicación</div>
+          </div>
+          <div class="foot">
+            <div class="phone">${esc(phone)}</div>
+            <div class="who">${ag ? `${ag.logo ? `<img src="${esc(ag.logo)}" alt="">` : ""}${esc(ag.agency || ag.name)}` : `${VV_LOGO_SVG} Viviendia`}</div>
+          </div>
+        </div></body></html>`;
+      printInWindow(win, html);
+    }
+
+    // ---------- fichas compartidas y sus visitas ----------
+    async function listShares() {
+      const local = LS.get(LOCAL_SHARES, []);
+      let remote = [];
+      if (VV.sb && VV.user) {
+        const { data, error } = await VV.sb.from("shared_sheets").select("id, created_at, views, data->>title, data->>dir, data->>price").order("created_at", { ascending: false }).limit(200);
+        if (!error) remote = data || [];
+      }
+      const page = SHARE_PAGE;
+      return [
+        ...remote.map((r) => ({ id: r.id, remote: true, url: `${page}?id=${encodeURIComponent(r.id)}`, title: r.title || r.dir || "Inmueble", price: +r.price || null, created: r.created_at, views: r.views })),
+        ...local.filter((l) => !l.short).map((l) => ({ ...l, remote: false, views: null }))
+      ];
+    }
+    async function openSharedList() {
+      const box = openModal(`${head("📤 Fichas compartidas", "Cuántas veces se ha abierto cada enlace")}<div class="pro-body" id="slBody"><div class="of-empty">Cargando…</div></div>`);
+      const body = $("#slBody", box);
+      const render = async () => {
+        const list = await listShares();
+        body.innerHTML = list.length ? `<div class="of-list">${list.map((x, i) => `<div class="of-item" data-i="${i}">
+            <div class="of-item-top"><div><div class="of-item-title">${esc(x.title)}</div>
+              <div class="of-item-meta">${esc(new Date(x.created).toLocaleDateString("es-ES"))}${x.price ? ` · ${esc(eur(x.price))}` : ""}</div></div>
+              <span class="of-status">${x.remote ? `👁 ${fmtInt(x.views || 0)} visita${x.views === 1 ? "" : "s"}` : "sin contador"}</span></div>
+            <div class="of-item-actions">
+              <a class="pro-btn sm ghost" href="${esc(x.url)}" target="_blank" rel="noopener">👁 Ver</a>
+              <button type="button" class="pro-btn sm ghost" data-copy>📋 Copiar enlace</button>
+              <a class="pro-btn sm ghost" href="https://wa.me/?text=${encodeURIComponent(`${x.title}\n${x.url}`)}" target="_blank" rel="noopener">🟢 WhatsApp</a>
+              <button type="button" class="pro-btn sm danger" data-del title="${x.remote ? "Borrar: el enlace dejará de funcionar" : "Quitar de la lista"}">🗑</button>
+            </div></div>`).join("")}</div>
+            ${list.some((x) => !x.remote) ? `<div class="pro-muted" style="margin-top:8px;">Los enlaces creados sin iniciar sesión no cuentan visitas.</div>` : ""}`
+          : `<div class="of-empty">Aún no has compartido ninguna ficha. Ábrela en Data y pulsa «📤 Compartir ficha».</div>`;
+        $$(".of-item", body).forEach((el) => {
+          const x = list[+el.dataset.i];
+          $("[data-copy]", el).addEventListener("click", async () => { try { await navigator.clipboard.writeText(x.url); showToast("Enlace copiado"); } catch (_) { window.prompt("Copia el enlace:", x.url); } });
+          $("[data-del]", el).addEventListener("click", async () => {
+            if (!confirm(x.remote ? "¿Borrar esta ficha? El enlace dejará de funcionar." : "¿Quitar de la lista?")) return;
+            if (x.remote) { const { error } = await VV.sb.from("shared_sheets").delete().eq("id", x.id); if (error) { showToast("No se pudo borrar"); return; } }
+            else LS.set(LOCAL_SHARES, LS.get(LOCAL_SHARES, []).filter((l) => l.url !== x.url));
+            render();
+          });
+        });
+      };
+      render();
+    }
     const SHARE_PAGE = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "") + "ficha.html";
     const OPTS_KEY = "viviendia_share_opts_v1";
     const clean = (rows, max = 40) => (Array.isArray(rows) ? rows : [])
@@ -1849,6 +1965,8 @@
               <label class="pro-field">Operación<select id="shOp"><option value="venta" ${o.op === "venta" ? "selected" : ""}>En venta</option><option value="alquiler" ${o.op === "alquiler" ? "selected" : ""}>En alquiler</option><option value="info" ${o.op === "info" ? "selected" : ""}>Solo información</option></select></label>
               <label class="pro-field">Precio (€, opcional)<input id="shPrice" inputmode="decimal" value="${esc(o.price ?? "")}" placeholder="Ej.: 350000" /></label>
               <label class="pro-field">Comentario (opcional)<textarea id="shNote" rows="2" maxlength="1500" placeholder="Ej.: luminoso, reformado en 2020…">${esc(o.note)}</textarea></label>
+              <label class="pro-field">Datos destacados para el cartel<input id="shFacts" maxlength="80" value="${esc(o.facts || "")}" placeholder="Ej.: 3 hab. · 2 baños · terraza" /></label>
+              <label class="pro-field">Teléfono del cartel<input id="shPhone" maxlength="30" inputmode="tel" value="${esc(o.phone || ag.phone || "")}" /></label>
             </div>
             <div class="pro-checks" style="margin-top:8px;">
               <label class="pro-check"><input type="checkbox" id="shEst" ${o.est ? "checked" : ""}/> Valor estimado (horquilla)</label>
@@ -1866,18 +1984,21 @@
               <button type="button" class="pro-btn ghost" id="shCopy">📋 Copiar</button>
               <button type="button" class="pro-btn ghost" id="shNative" hidden>📤 Más opciones</button>
               <a class="pro-btn ghost" id="shOpen" target="_blank" rel="noopener">👁 Ver ficha</a>
+              <button type="button" class="pro-btn ghost" id="shPoster">🪧 Cartel con QR</button>
+              <button type="button" class="pro-btn ghost" id="shList">📊 Mis fichas y visitas</button>
             </div>
             <div class="pro-muted" id="shInfo" style="margin-top:6px;"></div>
           </div>
         </div>`);
       const read = () => ({
         title: $("#shTitle", box).value.trim(), op: $("#shOp", box).value, price: num($("#shPrice", box).value), note: $("#shNote", box).value.trim(),
-        est: $("#shEst", box).checked, market: $("#shMarket", box).checked, af: $("#shAf", box).checked, walk: $("#shWalk", box).checked
+        est: $("#shEst", box).checked, market: $("#shMarket", box).checked, af: $("#shAf", box).checked, walk: $("#shWalk", box).checked,
+        facts: $("#shFacts", box).value.trim(), phone: $("#shPhone", box).value.trim()
       });
       $("#shCreate", box).addEventListener("click", async (ev) => {
         const btn = ev.currentTarget;
         const opts = read();
-        LS.set(OPTS_KEY, { est: opts.est, market: opts.market, af: opts.af, walk: opts.walk, op: opts.op });
+        LS.set(OPTS_KEY, { est: opts.est, market: opts.market, af: opts.af, walk: opts.walk, op: opts.op, phone: opts.phone });
         btn.disabled = true; btn.textContent = "Creando…";
         try {
           const snap = snapshot(opts);
@@ -1887,8 +2008,11 @@
           $("#shUrl", box).value = url;
           $("#shWa", box).href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
           $("#shOpen", box).href = url;
+          $("#shPoster", box).onclick = () => openPoster(url, snap, { ...opts, posterPrice: true });
+          $("#shList", box).onclick = () => openSharedList();
+          if (!short) LS.set(LOCAL_SHARES, [{ url, title: opts.title || snap.dir || "Inmueble", price: snap.price || null, created: new Date().toISOString(), short }, ...LS.get(LOCAL_SHARES, [])].slice(0, 50));
           $("#shInfo", box).textContent = short ? "Enlace corto guardado en tu cuenta."
-            : "Enlace largo: lleva los datos dentro. Inicia sesión para obtener enlaces cortos.";
+            : "Enlace largo: lleva los datos dentro. Inicia sesión para obtener enlaces cortos (y un QR más fácil de escanear en el cartel).";
           if (navigator.share) {
             const nb = $("#shNative", box);
             nb.hidden = false;
@@ -1908,6 +2032,6 @@
     }
 
     document.getElementById("btnProShare")?.addEventListener("click", () => openShare());
-    Object.assign(window.VVPro, { openShare, _p3: { snapshot, encodeHash } });
+    Object.assign(window.VVPro, { openShare, openSharedList, openPoster, qrSvg, _p3: { snapshot, encodeHash, listShares } });
   };
 })();
