@@ -818,9 +818,11 @@
     }
 
     window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA } };
-    window.__vvProPart2?.({ VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
+    const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
-      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription });
+      comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, valuation, getRc, sameSpot, VV_LOGO_SVG };
+    window.__vvProPart2?.(P);
+    window.__vvProPart3?.(P);
   }
 
   // La parte 2 (oficina, prospección, plan) se registra abajo y se ejecuta en boot()
@@ -1060,7 +1062,7 @@
             <div class="of-item-meta">📂 Documentos: ${Object.values(p.docs || {}).filter(Boolean).length}/${DOCS.length} · actualizado ${esc(fmtDate(p.updated_at))}</div>
             <div class="of-item-actions">
               <select class="pro-input" data-st style="max-width:170px;min-height:30px;padding:4px 8px;font-size:0.76rem;">${STATUS.map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-              ${Number.isFinite(+p.lat) && p.lat ? `<button type="button" class="pro-btn sm" data-go>📍 Mapa</button><button type="button" class="pro-btn sm" data-rep>📄 Informe</button>` : ""}
+              ${Number.isFinite(+p.lat) && p.lat ? `<button type="button" class="pro-btn sm" data-go>📍 Mapa</button><button type="button" class="pro-btn sm" data-rep>📄 Informe</button><button type="button" class="pro-btn sm" data-share>📤 Compartir</button>` : ""}
               <button type="button" class="pro-btn sm ghost" data-edit>✏️ Editar</button>
               <button type="button" class="pro-btn sm danger" data-del>🗑</button>
             </div>
@@ -1076,6 +1078,11 @@
         $("[data-st]", el)?.addEventListener("change", async (e) => { await Store.save("crm_properties", { ...p, status: e.target.value }); await refreshData(); rerender(); });
         $("[data-go]", el)?.addEventListener("click", () => goToParcel(p.lat, p.lng, p.rc));
         $("[data-rep]", el)?.addEventListener("click", async () => { await goToParcel(p.lat, p.lng, p.rc); if (await waitForFicha(p.rc)) window.VVPro.openReport(); else showToast("No se pudo cargar la ficha del Catastro"); });
+        $("[data-share]", el)?.addEventListener("click", async () => {
+          await goToParcel(p.lat, p.lng, p.rc);
+          if (await waitForFicha(p.rc)) window.VVPro.openShare({ title: p.address || "", price: p.price ? +p.price : null, op: p.status === "vendido" ? "info" : "venta" });
+          else showToast("No se pudo cargar la ficha del Catastro");
+        });
         $("[data-edit]", el)?.addEventListener("click", () => editProperty(body, box, p));
         $("[data-del]", el)?.addEventListener("click", async () => { if (!confirm("¿Borrar este inmueble de tu cartera?")) return; await Store.remove("crm_properties", p.id); await refreshData(); rerender(); });
       });
@@ -1535,5 +1542,149 @@
 
     Object.assign(window.VVPro, { openOffice, openProspect, closeProspect, saveCurrentToCartera, _p2: { ll2utm, utm2ll, parseBuildings, applyFilters, buyerMatches } });
     loadRemoteProfile().then(refreshData).catch(() => {});
+  };
+  // =========================================================================
+  // Parte 3: ficha pública para compartir (WhatsApp, enlace)
+  // =========================================================================
+  window.__vvProPart3 = function (P) {
+    const { VV, $, LS, num, eur, openModal, head, currentPlan, getAgent, valuation, getRc, sameSpot } = P;
+    const { state, esc, fmtInt, showToast } = VV;
+    const SHARE_PAGE = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "") + "ficha.html";
+    const OPTS_KEY = "viviendia_share_opts_v1";
+    const clean = (rows, max = 40) => (Array.isArray(rows) ? rows : [])
+      .filter((r) => Array.isArray(r) && r[0] && r[1] != null && String(r[1]).trim() && String(r[1]).trim() !== "—" && !/no disponible|consultando|cargando/i.test(String(r[1])))
+      .slice(0, max).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 300)]);
+
+    function snapshot(o) {
+      const ag = getAgent();
+      const brand = currentPlan() !== "free" && ag.show !== false && (ag.name || ag.agency);
+      const s = {
+        v: 1, t: Date.now(), title: o.title || "", note: o.note || "", op: o.op || "venta",
+        rc: state.rc ? String(state.rc).slice(0, 20) : "", dir: state.direccion || "", mun: state.municipio || "", prov: state.provincia || "",
+        lat: +(+state.lat).toFixed(6), lng: +(+state.lng).toFixed(6),
+        cat: clean([["Clase", VV.txt("pubClase")], ["Uso principal", VV.txt("pubUsoSup")], ["Superficie construida", VV.txt("pubSupConstruida")],
+          ["Superficie de la parcela", VV.txt("pubSupParcela")], ["Año de construcción", VV.txt("pubYear")], ["Plantas", VV.txt("pubFloors")],
+          ["Inmuebles / viviendas", VV.txt("pubUnits")]]),
+        fach: Boolean(state.catastro?.building?.hasFachada && state.rc)
+      };
+      if (o.price > 0) s.price = Math.round(o.price);
+      if (o.est) {
+        const v = valuation(getRc());
+        if (v.total) s.est = { total: Math.round(v.total), min: Math.round(v.min), max: Math.round(v.max), pm2: Math.round(v.pm2) };
+      }
+      if (o.market && sameSpot(state.marketReport)) s.market = clean(state.marketReport.rows);
+      if (o.af && state.afecciones && sameSpot(state.afecciones)) { s.af = clean(state.afecciones.rows); s.urban = clean(state.afecciones.urban); }
+      if (o.walk && state.walk && Math.abs(state.walk.lat - state.lat) < 1e-6) s.walk = clean([...(state.walk.cards || []), ...(state.walk.distances || [])]);
+      if (brand) {
+        s.agent = { name: ag.name || "", agency: ag.agency || "", phone: ag.phone || "", email: ag.email || "", web: ag.web || "",
+          color: /^#[0-9a-f]{6}$/i.test(ag.color) ? ag.color : "", logo: ag.logo && ag.logo.length < 200000 ? ag.logo : "" };
+      }
+      return s;
+    }
+
+    const b64u = (bytes) => {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    async function encodeHash(obj) {
+      const copy = obj.agent ? { ...obj, agent: { ...obj.agent, logo: "" } } : obj; // el logo no cabe en un enlace
+      const bytes = new TextEncoder().encode(JSON.stringify(copy));
+      if (window.CompressionStream) {
+        try {
+          const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+          return "z" + b64u(new Uint8Array(await new Response(stream).arrayBuffer()));
+        } catch (_) { /* sin compresión */ }
+      }
+      return "j" + b64u(bytes);
+    }
+    async function createLink(snap) {
+      if (VV.sb && VV.user) {
+        try {
+          const { data, error } = await VV.sb.from("shared_sheets").insert({ data: snap }).select("id").single();
+          if (!error && data?.id) return { url: `${SHARE_PAGE}?id=${encodeURIComponent(data.id)}`, short: true };
+        } catch (_) { /* tabla aún no creada: enlace largo */ }
+      }
+      return { url: `${SHARE_PAGE}#${await encodeHash(snap)}`, short: false };
+    }
+
+    function openShare(pre = {}) {
+      if (!state.catastro) { showToast("Abre primero la ficha de una parcela"); return; }
+      const o = { title: state.direccion || "", note: "", price: null, op: "venta", est: false, market: true, af: true, walk: true, ...LS.get(OPTS_KEY, {}), ...pre };
+      if (!pre.title) o.title = state.direccion || "";
+      if (!("price" in pre)) o.price = null;
+      const ag = getAgent();
+      const free = currentPlan() === "free";
+      const brandNote = free ? "La ficha lleva el nombre y el logo de Viviendia."
+        : (ag.name || ag.agency) && ag.show !== false ? `La ficha lleva tu nombre (${esc(ag.name || ag.agency)}) y botones para contactarte${ag.phone ? " por WhatsApp o teléfono" : ""}.`
+          : `Rellena «Mi marca» en la Oficina para que la ficha lleve tu nombre y tu teléfono.`;
+      const box = openModal(`${head("📤 Compartir ficha", "Un enlace que se abre en cualquier móvil, sin registrarse")}
+        <div class="pro-body">
+          <div class="pro-card">
+            <div class="pro-grid2">
+              <label class="pro-field">Título<input id="shTitle" maxlength="140" value="${esc(o.title)}" /></label>
+              <label class="pro-field">Operación<select id="shOp"><option value="venta" ${o.op === "venta" ? "selected" : ""}>En venta</option><option value="alquiler" ${o.op === "alquiler" ? "selected" : ""}>En alquiler</option><option value="info" ${o.op === "info" ? "selected" : ""}>Solo información</option></select></label>
+              <label class="pro-field">Precio (€, opcional)<input id="shPrice" inputmode="decimal" value="${esc(o.price ?? "")}" placeholder="Ej.: 350000" /></label>
+              <label class="pro-field">Comentario (opcional)<textarea id="shNote" rows="2" maxlength="1500" placeholder="Ej.: luminoso, reformado en 2020…">${esc(o.note)}</textarea></label>
+            </div>
+            <div class="pro-checks" style="margin-top:8px;">
+              <label class="pro-check"><input type="checkbox" id="shEst" ${o.est ? "checked" : ""}/> Valor estimado (horquilla)</label>
+              <label class="pro-check"><input type="checkbox" id="shMarket" ${o.market ? "checked" : ""}/> Precios de la zona</label>
+              <label class="pro-check"><input type="checkbox" id="shAf" ${o.af ? "checked" : ""}/> Afecciones y urbanismo</label>
+              <label class="pro-check"><input type="checkbox" id="shWalk" ${o.walk ? "checked" : ""}/> Servicios cercanos</label>
+            </div>
+            <div class="pro-muted" style="margin-top:8px;">${brandNote}</div>
+            <div style="margin-top:10px;"><button type="button" class="pro-btn" id="shCreate">🔗 Crear enlace</button></div>
+          </div>
+          <div class="pro-card" id="shResult" hidden>
+            <label class="pro-field">Enlace<input id="shUrl" readonly /></label>
+            <div class="sh-actions">
+              <a class="pro-btn sh-wa" id="shWa" target="_blank" rel="noopener">🟢 Enviar por WhatsApp</a>
+              <button type="button" class="pro-btn ghost" id="shCopy">📋 Copiar</button>
+              <button type="button" class="pro-btn ghost" id="shNative" hidden>📤 Más opciones</button>
+              <a class="pro-btn ghost" id="shOpen" target="_blank" rel="noopener">👁 Ver ficha</a>
+            </div>
+            <div class="pro-muted" id="shInfo" style="margin-top:6px;"></div>
+          </div>
+        </div>`);
+      const read = () => ({
+        title: $("#shTitle", box).value.trim(), op: $("#shOp", box).value, price: num($("#shPrice", box).value), note: $("#shNote", box).value.trim(),
+        est: $("#shEst", box).checked, market: $("#shMarket", box).checked, af: $("#shAf", box).checked, walk: $("#shWalk", box).checked
+      });
+      $("#shCreate", box).addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const opts = read();
+        LS.set(OPTS_KEY, { est: opts.est, market: opts.market, af: opts.af, walk: opts.walk, op: opts.op });
+        btn.disabled = true; btn.textContent = "Creando…";
+        try {
+          const snap = snapshot(opts);
+          const { url, short } = await createLink(snap);
+          const msg = `${opts.title || snap.dir || "Inmueble"}${snap.price ? ` · ${eur(snap.price)}` : ""}\n${url}`;
+          $("#shResult", box).hidden = false;
+          $("#shUrl", box).value = url;
+          $("#shWa", box).href = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+          $("#shOpen", box).href = url;
+          $("#shInfo", box).textContent = short ? "Enlace corto guardado en tu cuenta."
+            : "Enlace largo: lleva los datos dentro. Inicia sesión para obtener enlaces cortos.";
+          if (navigator.share) {
+            const nb = $("#shNative", box);
+            nb.hidden = false;
+            nb.onclick = () => navigator.share({ title: opts.title || "Ficha del inmueble", text: opts.title || "", url }).catch(() => {});
+          }
+          $("#shCopy", box).onclick = async () => {
+            try { await navigator.clipboard.writeText(url); } catch (_) { $("#shUrl", box).select(); document.execCommand("copy"); }
+            showToast("Enlace copiado");
+          };
+          btn.textContent = "🔗 Crear otro enlace";
+        } catch (err) {
+          showToast(`No se pudo crear el enlace: ${err.message || err}`);
+          btn.textContent = "🔗 Crear enlace";
+        }
+        btn.disabled = false;
+      });
+    }
+
+    document.getElementById("btnProShare")?.addEventListener("click", () => openShare());
+    Object.assign(window.VVPro, { openShare, _p3: { snapshot, encodeHash } });
   };
 })();

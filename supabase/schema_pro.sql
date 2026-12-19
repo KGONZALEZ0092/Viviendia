@@ -9,6 +9,8 @@
 --   crm_properties   cartera de inmuebles
 --   crm_buyers       compradores y lo que buscan
 --   leads            contactos del widget «¿Cuánto vale tu casa?»
+--   shared_sheets    fichas públicas para compartir por WhatsApp
+--   crm_events       agenda e historial (visitas, llamadas, notas)
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -263,3 +265,106 @@ grant update on public.agencies to authenticated;
 grant delete on public.agency_members to authenticated;
 grant insert on public.leads to anon, authenticated;
 grant select, update, delete on public.leads to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7. FICHAS PÚBLICAS PARA COMPARTIR (ficha.html?id=...)
+--    Solo el autor ve la lista de sus fichas. Cualquiera con el enlace puede
+--    abrir UNA ficha mediante get_shared_sheet (no se pueden listar todas).
+-- ---------------------------------------------------------------------
+create table if not exists public.shared_sheets (
+  id         text primary key default substr(replace(gen_random_uuid()::text, '-', ''), 1, 14),
+  owner_id   uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  views      integer not null default 0,
+  data       jsonb not null check (jsonb_typeof(data) = 'object' and octet_length(data::text) <= 400000)
+);
+create or replace function public.shared_sheet_owner()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.owner_id := auth.uid();
+  new.views := 0;
+  new.created_at := now();
+  return new;
+end $$;
+drop trigger if exists shared_sheets_owner on public.shared_sheets;
+create trigger shared_sheets_owner before insert on public.shared_sheets
+  for each row execute function public.shared_sheet_owner();
+alter table public.shared_sheets enable row level security;
+drop policy if exists "shared_sheets: ver las mías" on public.shared_sheets;
+create policy "shared_sheets: ver las mías" on public.shared_sheets
+  for select to authenticated using (owner_id = auth.uid());
+drop policy if exists "shared_sheets: crear las mías" on public.shared_sheets;
+create policy "shared_sheets: crear las mías" on public.shared_sheets
+  for insert to authenticated with check (owner_id = auth.uid());
+drop policy if exists "shared_sheets: borrar las mías" on public.shared_sheets;
+create policy "shared_sheets: borrar las mías" on public.shared_sheets
+  for delete to authenticated using (owner_id = auth.uid());
+
+create or replace function public.get_shared_sheet(p_id text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare d jsonb;
+begin
+  update shared_sheets set views = views + 1 where id = p_id returning data into d;
+  return d;
+end $$;
+revoke all on function public.get_shared_sheet(text) from public;
+grant execute on function public.get_shared_sheet(text) to anon, authenticated;
+grant select, insert, delete on public.shared_sheets to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8. AGENDA E HISTORIAL (visitas, llamadas, notas, cambios de precio/estado)
+-- ---------------------------------------------------------------------
+create table if not exists public.crm_events (
+  id          uuid primary key default gen_random_uuid(),
+  owner_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  agency_id   uuid references public.agencies (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  kind        text not null default 'nota' check (kind in ('visita', 'llamada', 'nota', 'precio', 'estado', 'email')),
+  at          timestamptz not null default now(),
+  duration    smallint check (duration is null or duration between 5 and 600),
+  property_id uuid references public.crm_properties (id) on delete cascade,
+  buyer_id    uuid references public.crm_buyers (id) on delete cascade,
+  title       text not null default '' check (char_length(title) <= 200),
+  text        text not null default '' check (char_length(text) <= 4000),
+  done        boolean not null default false
+);
+create index if not exists crm_events_at on public.crm_events (owner_id, at);
+drop trigger if exists crm_events_owner on public.crm_events;
+create trigger crm_events_owner before insert or update on public.crm_events
+  for each row execute function public.crm_set_owner();
+alter table public.crm_events enable row level security;
+drop policy if exists "crm_events: ver los míos y los de mi agencia" on public.crm_events;
+create policy "crm_events: ver los míos y los de mi agencia" on public.crm_events for select to authenticated
+  using (owner_id = auth.uid() or agency_id in (select public.my_agency_ids()));
+drop policy if exists "crm_events: crear los míos" on public.crm_events;
+create policy "crm_events: crear los míos" on public.crm_events for insert to authenticated
+  with check (owner_id = auth.uid());
+drop policy if exists "crm_events: editar los míos y los de mi agencia" on public.crm_events;
+create policy "crm_events: editar los míos y los de mi agencia" on public.crm_events for update to authenticated
+  using (owner_id = auth.uid() or agency_id in (select public.my_agency_ids()))
+  with check (owner_id = auth.uid() or agency_id in (select public.my_agency_ids()));
+drop policy if exists "crm_events: borrar los míos" on public.crm_events;
+create policy "crm_events: borrar los míos" on public.crm_events for delete to authenticated
+  using (owner_id = auth.uid());
+grant select, insert, update, delete on public.crm_events to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 9. AVISOS POR EMAIL A COMPRADORES (los envía la función buyer-alerts)
+-- ---------------------------------------------------------------------
+alter table public.crm_buyers add column if not exists alert_email boolean not null default false;
+alter table public.crm_buyers add column if not exists alert_consent_at timestamptz;
+alter table public.crm_buyers add column if not exists last_alert_at timestamptz;
+alter table public.crm_buyers add column if not exists unsub_token uuid not null default gen_random_uuid();
+
+-- Darse de baja desde el enlace del email (baja.html?t=...), sin iniciar sesión
+create or replace function public.unsubscribe_buyer_alerts(p_token uuid)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  update crm_buyers set alert_email = false where unsub_token = p_token and alert_email;
+  get diagnostics n = row_count;
+  return n > 0 or exists (select 1 from crm_buyers where unsub_token = p_token);
+end $$;
+revoke all on function public.unsubscribe_buyer_alerts(uuid) from public;
+grant execute on function public.unsubscribe_buyer_alerts(uuid) to anon, authenticated;

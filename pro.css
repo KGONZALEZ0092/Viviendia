@@ -155,3 +155,9 @@ details.pro-card:not([open]) > summary::after { content: "▸"; }
   .pp-panel { left: 8px; right: 8px; width: auto; top: auto; bottom: 64px; height: 58vh; height: 58dvh; border-radius: 18px 18px 14px 14px; }
 }
 body:not(.mode-data) .pp-panel { display: none !important; }
+
+/* Compartir ficha */
+.sh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sh-actions a.pro-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.sh-wa { background: #16a34a !important; border-color: #16a34a !important; color: #fff !important; }
+.pro-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 2px 14px; }
