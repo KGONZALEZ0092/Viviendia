@@ -105,6 +105,7 @@
       const $ = (id) => document.getElementById(id);
       $("agencyName").textContent = agency ? `Valoración ofrecida por ${agency}` : "";
       $("consentTxt").textContent = `Acepto que ${agency || "la inmobiliaria"} trate mis datos para contactarme sobre esta valoración. Puedo pedir que se borren en cualquier momento.`;
+      $("consentTxt").insertAdjacentHTML("beforeend", ' <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a>');
       const sb = CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false } }) : null;
 
       const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");

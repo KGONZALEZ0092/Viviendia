@@ -2308,7 +2308,10 @@
     }
     /* En móvil y tableta, los añadidos del escritorio no se ven */
     .pr-filters, .pr-publish { display: none; }
-  </style>
+    .set-legal { margin-top: 8px; font-size: 0.82rem; }
+  .set-legal a, .pr-legal a { color: inherit; text-decoration: underline; }
+  .pr-legal { text-align: center; font-size: 0.75rem; opacity: 0.75; padding: 6px 0 2px; }
+</style>
 </head>
 <body>
 
@@ -2494,6 +2497,7 @@
     <div class="pr-count" id="prCount">—</div>
     <div class="pr-list" id="prList"></div>
     <button type="button" class="btn-outline-publish pr-publish" id="btnPrPublish">＋ Publica tu anuncio</button>
+    <div class="pr-legal"><a href="privacidad.html" target="_blank" rel="noopener">Privacidad</a> · <a href="aviso-legal.html" target="_blank" rel="noopener">Aviso legal</a></div>
   </aside>
 
   <!-- Ajustes -->
@@ -2525,7 +2529,7 @@
           <small>La web recuerda las capas que dejas activadas.</small>
           <button type="button" class="set-link" id="setResetLayers">Desactivar todas las capas</button>
         </div>
-        <div class="set-row"><small>Viviendia · datos públicos del Catastro, IGN, MITECO, INE y Ministerio de Vivienda. Las valoraciones son estimaciones orientativas.</small></div>
+        <div class="set-row"><small>Viviendia · datos públicos del Catastro, IGN, MITECO, INE y Ministerio de Vivienda. Las valoraciones son estimaciones orientativas.</small><div class="set-legal"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> · <a href="aviso-legal.html" target="_blank" rel="noopener">Aviso legal</a></div></div>
       </div>
     </div>
   </div>

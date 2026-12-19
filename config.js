@@ -20,6 +20,16 @@ window.VIVIENDIA_CONFIG = {
   // Mostrar los anuncios de ejemplo de Alella (marcados como "Ejemplo")
   showDemoListings: true,
 
+  // ---- Datos del titular de la web (aviso legal y privacidad) ----
+  // Obligatorios por la LSSI y el RGPD antes de abrir la web al público o cobrar.
+  legal: {
+    titular: "",      // Nombre y apellidos, o razón social
+    nif: "",          // NIF / CIF
+    domicilio: "",    // Dirección completa
+    email: "",        // Email de contacto y para ejercer los derechos de privacidad
+    registro: ""      // Solo empresas: datos del Registro Mercantil (opcional)
+  },
+
   // ---- Planes de pago (ver PAGOS.md) ----
   // false: todas las funciones Pro están desbloqueadas para todos.
   // true: las funciones Pro piden una suscripción activa (tabla subscriptions).
