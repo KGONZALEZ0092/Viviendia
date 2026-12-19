@@ -354,6 +354,9 @@
     }
 
     // ---------------------------------------------------------------- informe: HTML imprimible
+    const VV_GREEN = "#15803d";
+    const VV_SITE = location.host ? (location.host + location.pathname.replace(/[^/]*$/, "")).replace(/\/$/, "") : "Viviendia";
+    const VV_LOGO_SVG = `<svg viewBox="0 0 120 120" width="40" height="40" fill="none" aria-hidden="true"><polygon points="60,64 98,82 60,100 22,82" stroke="${VV_GREEN}" stroke-width="5" stroke-linejoin="round"/><path d="M36 57 L60 35 L84 57 V79 H67 V63 H53 V79 H36 Z" fill="#fff" stroke="${VV_GREEN}" stroke-width="6" stroke-linejoin="round"/><circle cx="22" cy="82" r="6" fill="#0f172a"/><circle cx="98" cy="82" r="6" fill="#0f172a"/><circle cx="60" cy="100" r="6" fill="#0f172a"/></svg>`;
     const REPORT_CSS = `
       @page { size: A4; margin: 13mm 12mm; }
       * { box-sizing: border-box; }
@@ -362,6 +365,10 @@
       @media screen { body { background: #e5e7eb; padding: 14px; } .paper { background: #fff; padding: 14mm 12mm; box-shadow: 0 4px 24px rgba(0,0,0,.15); border-radius: 4px; } }
       .top { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; border-bottom: 3px solid var(--brand); padding-bottom: 10px; margin-bottom: 12px; }
       .top img { max-height: 54px; max-width: 170px; object-fit: contain; }
+      .vvb { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 17pt; font-weight: 900; color: #15803d; letter-spacing: -0.02em; }
+      .print-bar { display: none; }
+      @media screen { .print-bar { display: flex; position: sticky; top: 0; z-index: 9; justify-content: center; gap: 10px; padding: 10px; margin: -14px -14px 14px; background: #111827; color: #fff; font: 600 14px system-ui, sans-serif; align-items: center; flex-wrap: wrap; }
+        .print-bar button { font: inherit; font-weight: 800; background: var(--brand); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; } }
       .agent { text-align: right; font-size: 8.5pt; color: #374151; }
       .agent b { font-size: 10.5pt; color: #111827; display: block; }
       h1 { font-size: 17pt; margin: 0 0 2px; color: var(--brand); letter-spacing: -0.01em; }
@@ -410,16 +417,19 @@
       const S = rcfg.sections;
       const v = valuation(rc);
       const cat = state.catastro;
-      const brand = /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : "#6d28d9";
+      const free = currentPlan() === "free";
+      const showBrand = !free && agent.show !== false && (agent.name || agent.agency || agent.logo);
+      const brand = showBrand && /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : VV_GREEN;
       const kindTitle = rc.kind === "comprador" ? "Dossier del inmueble" : rc.kind === "alquiler" ? "Informe de alquiler" : "Informe de valoración";
       const parts = [];
-      const showBrand = currentPlan() !== "free" && agent.show !== false && (agent.name || agent.agency || agent.logo);
       parts.push(`<div class="top">
         <div>
           ${showBrand && agent.logo ? `<img src="${esc(agent.logo)}" alt="Logo" /><br/>` : ""}
+          ${showBrand ? "" : `<div class="vvb">${VV_LOGO_SVG}<span>Viviendia</span></div>`}
           <h1>${esc(kindTitle)}</h1>
           <div class="sub">${esc(state.direccion || "Inmueble")} · ${esc(today())}${rc.client ? ` · Preparado para ${esc(rc.client)}` : ""}</div>
         </div>
+        ${showBrand ? "" : `<div class="agent"><b>Viviendia</b>Portal inmobiliario y datos catastrales<br/>${esc(VV_SITE)}</div>`}
         ${showBrand ? `<div class="agent"><b>${esc(agent.name || agent.agency)}</b>${agent.name && agent.agency ? `${esc(agent.agency)}<br/>` : ""}${agent.phone ? `${esc(agent.phone)}<br/>` : ""}${agent.email ? `${esc(agent.email)}<br/>` : ""}${agent.web ? esc(agent.web) : ""}</div>` : ""}
       </div>`);
 
@@ -505,7 +515,7 @@
         parts.push(rSec("Documentación para vender", `<div class="two">${DOCS.map(([k, l]) => `<div class="row"><span>${esc(l)}</span><b class="${rc.docs[k] ? "doc-ok" : "doc-no"}">${rc.docs[k] ? "✓ Aportado" : "Pendiente"}</b></div>`).join("")}</div>`));
       }
       if (S.notas && rc.notes?.trim()) parts.push(rSec("Notas del agente", `<div class="notes">${esc(rc.notes)}</div>`));
-      parts.push(`<div class="foot">Datos procedentes de fuentes oficiales públicas (Catastro, Ministerio de Vivienda, INE, MITECO, IGN). La valoración es una estimación orientativa y no sustituye a una tasación homologada. Generado con Viviendia el ${esc(today())}.</div>`);
+      parts.push(`<div class="foot">Datos procedentes de fuentes oficiales públicas (Catastro, Ministerio de Vivienda, INE, MITECO, IGN). La valoración es una estimación orientativa y no sustituye a una tasación homologada. Generado con Viviendia el ${esc(today())}.${showBrand ? "" : ` · ${esc(VV_SITE)}`}</div>`);
       return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(kindTitle)} ${esc(state.rc || "")}</title>
         <style>:root{--brand:${brand};}${REPORT_CSS}</style></head><body><div class="paper">${parts.join("")}</div></body></html>`;
     }
@@ -598,7 +608,7 @@
               </div>
               <details class="pro-card" ${agent.name || agent.agency ? "" : "open"}>
                 <summary>Tu marca en el informe</summary>
-                ${currentPlan() === "free" ? `<div class="pro-warn">Con el plan Gratis el informe sale sin tu marca. <a href="#" id="rbPlans">Ver planes</a></div>` : ""}
+                ${currentPlan() === "free" ? `<div class="pro-warn">Con el plan Gratis el informe sale con el nombre y el logo de Viviendia. Para poner tu marca: <a href="#" id="rbPlans">ver planes</a></div>` : ""}
                 <label class="pro-check"><input type="checkbox" id="agShow" ${agent.show !== false ? "checked" : ""}/> Mostrar mi logo y mis datos</label>
                 <div class="pro-grid2">
                   <label class="pro-field">Nombre<input data-ag="name" value="${esc(agent.name)}" /></label>
@@ -685,13 +695,34 @@
       $("#agLogoDel", box)?.addEventListener("click", () => { saveAgent({ logo: "" }); closeModal(); openReport(); });
       $("#rbPlans", box)?.addEventListener("click", (e) => { e.preventDefault(); window.VVPro?.openOffice?.("plan"); });
       $("#rbPrint", box).addEventListener("click", async () => {
-        if (rcfg.sections.cee && !extra.cee) { showToast("Esperando el certificado energético…"); extra.cee = await ceeHtml(); render(); await new Promise((r) => setTimeout(r, 600)); }
-        printFrame(frame);
+        // La ventana se abre en el mismo clic: si se abre después de esperar, el navegador la bloquea
+        const win = window.open("", "_blank");
+        if (win) win.document.write(`<p style="font:16px system-ui,sans-serif;padding:24px;">Preparando el informe…</p>`);
+        if (rcfg.sections.cee && !extra.cee) {
+          showToast("Esperando el certificado energético…");
+          extra.cee = await Promise.race([ceeHtml().catch(() => ""), new Promise((r) => setTimeout(() => r(""), 6000))]);
+        }
+        render();
+        const html = buildReportHtml(rc, extra);
+        if (win && !win.closed) printInWindow(win, html);
+        else { showToast("Tu navegador bloqueó la ventana del informe: se imprime desde aquí"); setTimeout(() => printFrame(frame), 400); }
       });
 
       render();
       provCcaa().then(({ ccaa }) => { extra.ccaa = ccaa; render(); });
       ceeHtml().then((h) => { extra.cee = h; render(); });
+    }
+
+    function printInWindow(win, html) {
+      const bar = `<div class="print-bar"><span>Para guardarlo en PDF, elige «Guardar como PDF» en la ventana de imprimir.</span><button type="button" onclick="window.print()">🖨️ Imprimir o guardar en PDF</button></div>`;
+      // Imprime cuando han cargado las imágenes (logo, fachada) o, como mucho, a los 5 s
+      const auto = `<script>(function(){var done=false;function go(){if(done)return;done=true;setTimeout(function(){try{window.focus();window.print();}catch(e){}},300);}
+        var p=[].slice.call(document.images).filter(function(i){return !i.complete;});var n=p.length;if(!n)return go();
+        p.forEach(function(i){i.addEventListener("load",function(){if(--n<=0)go();});i.addEventListener("error",function(){if(--n<=0)go();});});setTimeout(go,5000);})();<\/script>`;
+      const doc = html.replace("<body>", `<body>${bar}`).replace("</body>", `${auto}</body>`);
+      win.document.open();
+      win.document.write(doc);
+      win.document.close();
     }
 
     function printFrame(frame) {
