@@ -767,39 +767,34 @@
     }
 
     // ---------------------------------------------------------------- calculadoras (ventana)
-    async function openCalculators(tab = "gastos") {
-      const v = state.catastro ? valuation(getRc()) : null;
-      const { ccaa } = state.lat ? await provCcaa() : { ccaa: "Cataluña" };
-      const price0 = v?.total || 300000;
+    async function openCalculators(tab = "gastos", opts = {}) {
+      const v = !opts.price && state.catastro ? valuation(getRc()) : null;
+      let ccaa = opts.ccaa || "Cataluña";
+      if (!opts.ccaa && opts.prov && window.VVMortgage) ccaa = window.VVMortgage.ccaaOfProv(opts.prov) || ccaa;
+      else if (!opts.ccaa && state.lat) ccaa = (await provCcaa()).ccaa;
+      const price0 = Math.round(+opts.price || v?.total || 300000);
       const alq0 = state.rentEst?.rate && v?.sup ? Math.round((state.rentEst.rate * v.sup) / 10) * 10 : 1100;
       const ccaaOpts = Object.keys(CCAA).map((k) => `<option ${k === ccaa ? "selected" : ""}>${esc(k)}</option>`).join("");
-      const box = openModal(`${head("🧮 Calculadoras", "Para responder al momento a compradores e inversores")}
+      const box = openModal(`${head("🧮 Calculadoras", opts.title ? `Con el precio de: ${opts.title}` : "Para responder al momento a compradores e inversores")}
         <div class="of-tabs"><button type="button" class="of-tab" data-ct="gastos">Gastos de compraventa</button><button type="button" class="of-tab" data-ct="hipoteca">Hipoteca</button><button type="button" class="of-tab" data-ct="rent">Rentabilidad</button></div>
         <div class="pro-body">
           <div data-cpane="gastos" class="pro-card">
             <div class="pro-grid3">
               <label class="pro-field">Precio (€)<input id="cgPrice" inputmode="decimal" value="${price0}" /></label>
               <label class="pro-field">Comunidad autónoma<select id="cgCcaa">${ccaaOpts}</select></label>
-              <label class="pro-field">Tipo<select id="cgNueva"><option value="0">Segunda mano (ITP)</option><option value="1">Obra nueva (IVA + AJD)</option></select></label>
+              <label class="pro-field">Tipo<select id="cgNueva"><option value="0">Segunda mano (ITP)</option><option value="1" ${opts.nueva ? "selected" : ""}>Obra nueva (IVA + AJD)</option></select></label>
               <label class="pro-field">ITP %<input id="cgItp" inputmode="decimal" /></label>
               <label class="pro-field">AJD %<input id="cgAjd" inputmode="decimal" /></label>
               <label class="pro-field">Hipoteca<select id="cgHip"><option value="1">Sí</option><option value="0">No</option></select></label>
-              <label class="pro-field">Notaría €<input id="cgNot" inputmode="decimal" value="${rcfg.notaria}" /></label>
-              <label class="pro-field">Registro €<input id="cgReg" inputmode="decimal" value="${rcfg.registro}" /></label>
+              <label class="pro-field">Notaría €<input id="cgNot" inputmode="decimal" placeholder="según arancel" /></label>
+              <label class="pro-field">Registro €<input id="cgReg" inputmode="decimal" placeholder="según arancel" /></label>
               <label class="pro-field">Gestoría €<input id="cgGes" inputmode="decimal" value="${rcfg.gestoria}" /></label>
             </div>
             <div id="cgOut"></div>
             <div class="pro-muted">Tipos generales orientativos de cada comunidad; hay tipos reducidos (jóvenes, familia numerosa, vivienda habitual…) y tramos. El vendedor paga la plusvalía municipal y, si la hay, la cancelación de su hipoteca.</div>
           </div>
           <div data-cpane="hipoteca" class="pro-card" hidden>
-            <div class="pro-grid2">
-              <label class="pro-field">Precio (€)<input id="chPrice" inputmode="decimal" value="${price0}" /></label>
-              <label class="pro-field">Entrada %<input id="chEnt" inputmode="decimal" value="${rcfg.entrada}" /></label>
-              <label class="pro-field">Interés anual %<input id="chInt" inputmode="decimal" value="${rcfg.interes}" /></label>
-              <label class="pro-field">Años<input id="chAnos" inputmode="numeric" value="${rcfg.anos}" /></label>
-            </div>
-            <div id="chOut"></div>
-            <div class="pro-muted">Los bancos suelen financiar hasta el 80 % del menor valor entre compra y tasación; a la entrada hay que sumar los gastos (≈ 10–12 %).</div>
+            <div id="chWidget"></div>
           </div>
           <div data-cpane="rent" class="pro-card" hidden>
             <div class="pro-grid3">
@@ -820,16 +815,14 @@
         const c = $("#cgCcaa", box).value;
         $("#cgItp", box).placeholder = String(CCAA[c].itp).replace(".", ",");
         $("#cgAjd", box).placeholder = String(CCAA[c].ajd).replace(".", ",");
-        const gg = calcGastos({ price: g("cgPrice") || 0, ccaa: c, nueva: $("#cgNueva", box).value === "1", itp: g("cgItp") ?? CCAA[c].itp, ajd: g("cgAjd") ?? CCAA[c].ajd,
-          notaria: g("cgNot") || 0, registro: g("cgReg") || 0, gestoria: g("cgGes") || 0, tasacion: rcfg.tasacion, hipoteca: $("#cgHip", box).value === "1" });
+        const M = window.VVMortgage, pz = g("cgPrice") || 0;
+        const autoNot = M ? Math.round(M.notaria(pz)) : rcfg.notaria, autoReg = M ? Math.round(M.registro(pz)) : rcfg.registro;
+        $("#cgNot", box).placeholder = `${autoNot} (arancel)`; $("#cgReg", box).placeholder = `${autoReg} (arancel)`;
+        const gg = calcGastos({ price: pz, ccaa: c, nueva: $("#cgNueva", box).value === "1", itp: g("cgItp") ?? CCAA[c].itp, ajd: g("cgAjd") ?? CCAA[c].ajd,
+          notaria: g("cgNot") ?? autoNot, registro: g("cgReg") ?? autoReg, gestoria: g("cgGes") || 0, tasacion: rcfg.tasacion, hipoteca: $("#cgHip", box).value === "1" });
         $("#cgOut", box).innerHTML = gg.rows.map(([k, val]) => `<div class="pro-row"><span>${esc(k)}</span><strong>${esc(eur(val))}</strong></div>`).join("")
           + `<div class="pro-row total"><span>Total gastos</span><strong>${esc(eur(gg.total))} · ${esc(pctTxt(gg.pctOfPrice))}</strong></div>`
           + `<div class="pro-row"><span>Total a pagar (precio + gastos)</span><strong>${esc(eur((g("cgPrice") || 0) + gg.total))}</strong></div>`;
-        const h = calcHipoteca({ price: g("chPrice") || 0, entradaPct: g("chEnt") ?? 20, interes: g("chInt") ?? 3, anos: g("chAnos") || 30 });
-        $("#chOut", box).innerHTML = `<div class="pro-row total"><span>Cuota mensual</span><strong>${esc(eur(h.cuota))}</strong></div>
-          <div class="pro-row"><span>Préstamo</span><strong>${esc(eur(h.prestamo))}</strong></div><div class="pro-row"><span>Entrada</span><strong>${esc(eur(h.entrada))}</strong></div>
-          <div class="pro-row"><span>Intereses totales</span><strong>${esc(eur(h.totalIntereses))}</strong></div>
-          <div class="pro-row"><span>Ingresos netos recomendados (cuota ≤ 35 %)</span><strong>${esc(eur(h.cuota / 0.35))}/mes</strong></div>`;
         const r = calcRentabilidad({ price: g("crPrice") || 0, gastosCompra: g("crGc") || 0, alquiler: g("crAlq") || 0, comunidad: g("crCom") || 0, ibi: g("crIbi") || 0, seguro: g("crSeg") || 0, vacioPct: g("crVac") ?? 5, mantPct: g("crMan") ?? 5 });
         $("#crOut", box).innerHTML = `<div class="pro-row total"><span>Rentabilidad bruta</span><strong>${esc(pctTxt(r.bruta))}</strong></div>
           <div class="pro-row total"><span>Rentabilidad neta</span><strong>${esc(pctTxt(r.neta))}</strong></div>
@@ -837,8 +830,10 @@
           <div class="pro-row"><span>Ingresos / gastos al año</span><strong>${esc(eur(r.ingresos))} / ${esc(eur(r.gastos))}</strong></div>
           <div class="pro-row"><span>PER (años de alquiler)</span><strong>${r.per ? esc(r.per.toFixed(1).replace(".", ",")) : "—"}</strong></div>`;
       };
-      box.addEventListener("input", recalc);
-      box.addEventListener("change", recalc);
+      box.addEventListener("input", (e) => { if (!e.target.closest("#chWidget")) recalc(); });
+      box.addEventListener("change", (e) => { if (!e.target.closest("#chWidget")) recalc(); });
+      if (window.VVMortgage) window.VVMortgage.mount($("#chWidget", box), { price: price0, ccaa, nueva: !!opts.nueva, listing: !!opts.listing });
+      else $("#chWidget", box).textContent = "No se pudo cargar la calculadora.";
       const showTab = (t) => {
         $$("[data-ct]", box).forEach((b) => b.classList.toggle("active", b.dataset.ct === t));
         $$("[data-cpane]", box).forEach((p) => { p.hidden = p.dataset.cpane !== t; });

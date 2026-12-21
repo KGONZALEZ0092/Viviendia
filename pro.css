@@ -4,7 +4,7 @@
    ========================================================================= */
 
 .pro-modal {
-  position: fixed; inset: 0; z-index: 3000;
+  position: fixed; inset: 0; z-index: 4100;
   background: rgba(2, 6, 23, calc(0.62 * var(--sh-k) + 0.18));
   display: none; align-items: center; justify-content: center; padding: 14px;
 }
@@ -330,3 +330,44 @@ body.drawing-zone .portal-results { pointer-events: none; opacity: 0.55; }
 .pr-card .pr-lbl.low { background: rgba(16,185,129,.14); color: #059669 !important; }
 .pr-card .pr-lbl.high { background: rgba(245,158,11,.15); color: #b45309 !important; }
 .pr-card .pr-lbl.veryhigh { background: rgba(239,68,68,.14); color: #dc2626 !important; }
+
+/* Calculadora de hipoteca con barras deslizantes (hipoteca.js) */
+.hipc { font-size: .82rem; color: var(--tx-2); }
+.hipc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 12px; border-radius: 12px; background: rgba(16,185,129,.1); margin: 8px 0 12px; }
+.hipc-head span { font-weight: 600; }
+.hipc-head b { font-size: 1.6rem; color: var(--accent); font-variant-numeric: tabular-nums; }
+.hipc-head small { color: var(--tx-3); width: 100%; }
+.hipc-sl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
+.hipc-sl label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; }
+.hipc-sl label > span { font-weight: 600; }
+.hipc-sl label em { font-style: normal; font-weight: 400; color: var(--tx-3); font-size: .72rem; }
+.hipc-sl output { font-weight: 700; color: var(--tx-1, inherit); font-variant-numeric: tabular-nums; text-align: right; }
+.hipc input[type=range] { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer; touch-action: pan-y; margin: 0; }
+.hipc input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--accent) 0 var(--p, 50%), rgba(148,163,184,.3) var(--p, 50%) 100%); }
+.hipc input[type=range]::-moz-range-track { height: 6px; border-radius: 999px; background: rgba(148,163,184,.3); }
+.hipc input[type=range]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--accent); }
+.hipc input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.hipc input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.hipc input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+.hipc input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.hipc-opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+.hipc-seg { display: inline-flex; border: 1px solid rgba(148,163,184,.4); border-radius: 999px; overflow: hidden; }
+.hipc-seg button { font: inherit; font-size: .76rem; padding: 6px 12px; border: 0; background: transparent; color: var(--tx-2); cursor: pointer; }
+.hipc-seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+.hipc-opts select { font: inherit; font-size: .78rem; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(148,163,184,.4); background: var(--s-3); color: var(--tx-1, inherit); }
+.hipc-res { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.hipc-col h5 { margin: 0 0 4px; font-size: .78rem; color: var(--tx-1, inherit); }
+.hipc-col div > div, .hipc-col > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px dashed rgba(148,163,184,.25); }
+.hipc-col [data-o=imp] { display: block; border: 0; padding: 0; }
+.hipc-col .tot { font-weight: 700; border-bottom: 0; }
+.hipc-col b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hipc-big { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.hipc-big > div { padding: 8px 10px; border-radius: 10px; background: rgba(148,163,184,.1); display: flex; flex-direction: column; }
+.hipc-big b { font-size: 1.1rem; color: var(--tx-1, inherit); font-variant-numeric: tabular-nums; }
+.hipc-big small, .hipc-note { color: var(--tx-3); font-size: .7rem; }
+.hipc-note { margin-top: 10px; line-height: 1.4; }
+@media (max-width: 600px) {
+  .hipc-sl, .hipc-res { grid-template-columns: 1fr; }
+}
+[data-cpane][hidden] { display: none !important; }
+.hip-open { margin-top: 10px; width: 100%; justify-content: center; }

@@ -469,13 +469,7 @@
     // =====================================================================
     // 5. EN CADA ANUNCIO: CONTACTAR Y CALCULADORA DE HIPOTECA
     // =====================================================================
-    const HIP_KEY = "viviendia_hip_prefs_v1";
-    function hipoteca(price, { entrada, interes, anos }) {
-      const prestamo = Math.max(0, price * (1 - entrada / 100));
-      const n = anos * 12, r = interes / 100 / 12;
-      const cuota = n ? (r ? (prestamo * r) / (1 - (1 + r) ** -n) : prestamo / n) : 0;
-      return { prestamo, cuota, total: cuota * n, intereses: cuota * n - prestamo, gastos: price * 0.1 };
-    }
+    const formatPriceSafe = (it) => { try { return VV.formatPrice?.(it) || fmtEur(+it.price); } catch (_) { return fmtEur(+it.price); } };
     document.addEventListener("vv:listing", (ev) => {
       const { item, box, isOwner } = ev.detail || {};
       if (!item || !box) return;
@@ -486,29 +480,31 @@
         btn.addEventListener("click", () => (isOwner ? openInbox() : openContact(item)));
       }
       if (item.op !== "comprar" || !(+item.price > 0)) return;
-      const pr = { entrada: 20, interes: 3, anos: 30, ...LS.get(HIP_KEY, {}) };
       const wrap = document.createElement("details");
       wrap.className = "hip-box";
-      wrap.innerHTML = `<summary>🏦 Hipoteca: <b data-hip-cuota></b> al mes <small>(calcula la tuya)</small></summary>
-        <div class="hip-grid">
-          <label>Entrada (%)<input type="number" min="0" max="100" step="5" data-hip="entrada" value="${pr.entrada}" /></label>
-          <label>Interés anual (%)<input type="number" min="0" max="15" step="0.1" data-hip="interes" value="${pr.interes}" /></label>
-          <label>Plazo (años)<input type="number" min="5" max="40" step="1" data-hip="anos" value="${pr.anos}" /></label>
-        </div>
-        <div class="hip-res" data-hip-res></div>
-        <div class="hip-note">Cálculo orientativo con cuota fija (sistema francés). Los bancos suelen financiar hasta el 80 % del valor de tasación; además necesitarás ahorros para impuestos y gastos (en torno al 10 % del precio, según la comunidad).</div>`;
+      wrap.innerHTML = `<summary>🏦 Hipoteca: <b data-hip-cuota></b> al mes <small>· impuestos y gastos: <span data-hip-gastos></span> (calcula la tuya)</small></summary><div data-hip-widget></div>
+        <button type="button" class="btn-mini-pill hip-open" data-hip-open>🧮 Abrir en grande (hipoteca, gastos y rentabilidad)</button>`;
       const anchor = btn?.parentElement || box.lastElementChild;
       anchor.insertAdjacentElement("beforebegin", wrap);
-      const calc = () => {
-        const v = { entrada: Math.min(100, Math.max(0, +$("[data-hip=entrada]", wrap).value || 0)), interes: Math.max(0, +$("[data-hip=interes]", wrap).value || 0), anos: Math.min(40, Math.max(1, +$("[data-hip=anos]", wrap).value || 30)) };
-        LS.set(HIP_KEY, v);
-        const h = hipoteca(+item.price, v);
-        $("[data-hip-cuota]", wrap).textContent = fmtEur(h.cuota);
-        $("[data-hip-res]", wrap).innerHTML = `<div><span>Préstamo</span><b>${esc(fmtEur(h.prestamo))}</b></div><div><span>Ahorro necesario (entrada + gastos aprox.)</span><b>${esc(fmtEur(+item.price - h.prestamo + h.gastos))}</b></div><div><span>Intereses totales</span><b>${esc(fmtEur(h.intereses))}</b></div><div><span>Ingresos recomendados (cuota ≤ 35 %)</span><b>${esc(fmtEur(h.cuota / 0.35))}/mes</b></div>`;
-      };
-      $$("[data-hip]", wrap).forEach((i) => i.addEventListener("input", calc));
+      if (!window.VVMortgage) return;
+      const nueva = /obra nueva|nueva construcci/i.test(`${item.title || ""} ${item.desc || ""} ${(item.extras || []).join(" ")}`);
+      const w = window.VVMortgage.mount($("[data-hip-widget]", wrap), {
+        price: +item.price, listing: true, nueva,
+        onChange: (h) => { $("[data-hip-cuota]", wrap).textContent = fmtEur(h.cuota); $("[data-hip-gastos]", wrap).textContent = fmtEur(h.totalGastos); }
+      });
+      let prov = null;
+      VV.zoneCodes?.(item.lat, item.lng, { ignoreCatastro: true }).then((c) => { if (c?.prov) { prov = c.prov; w.setProv(c.prov); } }).catch(() => {});
+      const openBig = (tab = "hipoteca") => { track("calculadora_anuncio"); window.VVPro?.openCalculators(tab, { price: +item.price, prov, nueva, listing: true, title: item.title || formatPriceSafe(item) }); };
+      $("[data-hip-open]", wrap).addEventListener("click", () => openBig());
+      const actions = btn?.parentElement;
+      if (actions && !$("[data-calc-open]", actions)) {
+        const b2 = document.createElement("button");
+        b2.type = "button"; b2.className = btn.className; b2.dataset.calcOpen = "1"; b2.textContent = "🧮 Calcular hipoteca y gastos";
+        b2.classList.remove("btn-accent"); b2.classList.add("btn-calc-open");
+        b2.addEventListener("click", () => openBig());
+        actions.insertBefore(b2, btn.nextSibling);
+      }
       wrap.addEventListener("toggle", () => { if (wrap.open) track("hipoteca_anuncio"); });
-      calc();
     });
 
     // =====================================================================
