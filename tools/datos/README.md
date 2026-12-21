@@ -26,3 +26,15 @@ Serie trimestral del valor tasado (MIVAU) para España, las 52 provincias y los 
 Usa las mismas tablas que `mivau.py` (35101000.xls y 35103500.xls) y `data/precios.json` para casar los municipios:
 
     python historico.py work/xls/35101000.xls work/xls/35103500.xls ../../data/precios.json ../../data/precios_hist.json
+
+## IBI: tipos de gravamen por municipio (`data/ibi.json`)
+
+Fuente: Ministerio de Hacienda, «Consulta de información impositiva municipal» (exportación Excel de todos los municipios).
+
+```
+python3 ibi_descarga.py tipos_2026.xls 2026      # descarga (≈50 MB, tabla HTML con extensión .xls)
+python3 ibi_tipos.py tipos_2026.xls ../../data/ibi.json 2026
+```
+
+Formato: `m[códigoINE] = [tipo urbana %, año de la última revisión catastral, tipo rústica %]`.
+Actualizar una vez al año (los ayuntamientos aprueban los tipos para el ejercicio siguiente).

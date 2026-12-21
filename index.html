@@ -2246,6 +2246,13 @@
     .afeccion-val.yes { color: var(--tx-err); font-weight: 800; }
     .afeccion-val.no { color: var(--tx-ok); }
     .afeccion-val.na { color: var(--tx-mute); font-style: italic; }
+    .afeccion-val.warn { color: #d97706; }
+    .afeccion-val small { color: var(--tx-3); font-weight: 400; line-height: 1.35; }
+    .afeccion-val a { color: var(--accent-light); font-size: 0.78rem; }
+    .afeccion-row.ibi-calc { display: block; font-size: 0.78rem; }
+    .ibi-calc label { display: block; max-width: 320px; }
+    .ibi-calc span { display: block; margin-top: 4px; }
+    .ibi-calc input { display: block; width: 100%; margin-top: 3px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(var(--slate-rgb), 0.3); background: var(--s-3); color: var(--tx-1); font: inherit; }
     .afeccion-val a { color: var(--accent-light); }
     .data-tools-row .cat-link-pill { font-family: inherit; cursor: pointer; }
     .data-tools-row .cat-link-pill[disabled] { opacity: 0.45; cursor: not-allowed; }
@@ -2912,6 +2919,16 @@
           </div>
           <div class="afecciones-list" id="marketList">
             <div class="afeccion-row muted">Pincha en el mapa para ver el precio medio de la zona.</div>
+          </div>
+        </div>
+
+        <div class="data-extra-block" id="ibiBlock">
+          <div class="data-extra-heading">
+            <span>IBI e inspección técnica (ITE)</span>
+            <span class="mini-pill-tag" id="ibiBadge">—</span>
+          </div>
+          <div class="afecciones-list" id="ibiList">
+            <div class="afeccion-row muted">Pincha en el mapa para calcular el IBI y ver si el edificio necesita la ITE.</div>
           </div>
         </div>
 
@@ -7868,6 +7885,7 @@
           if (chartData && window.VVChart) window.VVChart.mount(document.getElementById("priceChart"), chartData);
           setText("marketBadge", zone ? `${fmtEur(zone.price)}/m²` : "—");
           state.marketReport = { lat, lng, hist: chartData, rows: [...(zone ? [[zone.est ? "Valor estimado" : "Valor tasado medio", `${zone.est ? "≈ " : ""}${fmtEur(zone.price)}/m² · ${zone.label}`]] : []), ...(rent?.report || [])] };
+          loadIbiIte({ codes, zone }).catch(() => {});
         } catch (err) {
           if (seq !== marketSeq) return;
           list.innerHTML = afRow("Precio de la zona", "No disponible ahora mismo", "na");
@@ -8562,7 +8580,7 @@
           }
           if (exact.uso) findings.push({ k: "uso", level: isHome && !resid(exact) ? "bad" : !isHome && resid(exact) && /local|nave/i.test(item.type) ? "warn" : "ok",
             text: `Uso en el Catastro: ${exact.uso}`, hint: isHome && !resid(exact) ? "Se anuncia como vivienda pero el Catastro no la registra como tal: comprueba la cédula de habitabilidad y la licencia de primera ocupación." : "" });
-          if (exact.ant) findings.push({ k: "ant", level: "ok", text: `Año de construcción: ${exact.ant}`, hint: +exact.ant && new Date().getFullYear() - +exact.ant >= 45 ? "Edificio de más de 45 años: pregunta por la inspección técnica (ITE/IEE) y derramas previstas." : "" });
+          if (exact.ant) findings.push({ k: "ant", level: "ok", text: `Año de construcción: ${exact.ant}`, hint: "" });
         } else if (units.length > 1) {
           const close = area ? units.filter((u) => u.sfc && Math.abs(area - u.sfc) / u.sfc <= 0.12) : [];
           findings.push({ k: "multi", level: area && !close.length ? "warn" : "ok",
@@ -8616,13 +8634,157 @@
         }
         return rows;
       }
+      // =====================================================================
+      // IBI ESTIMADO E INSPECCIÓN TÉCNICA DE EDIFICIOS (ITE / IEE)
+      // =====================================================================
+      // Valor catastral ≈ 50 % del valor de mercado del año de la última revisión catastral del
+      // municipio (coeficiente RM de la Orden EHA/1213/2005). Se lleva ese valor al año de la revisión
+      // con la serie oficial de valor tasado de la provincia. Es una estimación: el valor exacto
+      // está en el recibo del IBI.
+      async function ibiEstimate({ muni, prov, value }) {
+        const ibi = await fetchJsonCached(`${DATA_BASE}ibi.json`);
+        const row = ibi?.m?.[muni];
+        if (!row) return { ok: false, reason: "Este municipio no está en la consulta de Hacienda (País Vasco y Navarra gestionan el IBI con su régimen foral)." };
+        const [tipo, rev, tipoRus] = row;
+        const res = { ok: true, tipo, rev, tipoRus, year: ibi.y, src: ibi.f };
+        if (!(value > 0)) return res;
+        const hist = await fetchJsonCached(`${DATA_BASE}precios_hist.json`).catch(() => null);
+        const serie = hist?.prov?.[prov] || hist?.nac;
+        let ratio = 0.6;
+        if (serie?.length) {
+          const y0 = parseInt(hist.desde, 10) || 1995;
+          const yr = Math.max(y0, rev || y0);
+          const idx = (yr - y0) * 4;
+          const at = serie.slice(idx, idx + 4).filter(Boolean);
+          const now = serie.slice(-4).filter(Boolean);
+          if (at.length && now.length) ratio = at.reduce((a, b) => a + b, 0) / at.length / (now.reduce((a, b) => a + b, 0) / now.length);
+          if ((rev || y0) < y0) ratio *= 0.85; // revisiones anteriores a 1995: valores aún más bajos
+        }
+        ratio = Math.min(1, Math.max(0.25, ratio));
+        const vc = 0.5 * value * ratio;
+        Object.assign(res, { vc, vcLow: vc * 0.75, vcHigh: vc * 1.25, ibi: (vc * tipo) / 100, ibiLow: (vc * 0.75 * tipo) / 100, ibiHigh: (vc * 1.25 * tipo) / 100 });
+        return res;
+      }
+
+      // Norma general de cada comunidad (los ayuntamientos pueden exigirla antes)
+      const ITE_LINKS = {
+        cat: ["Generalitat: ITE e IITE", "https://tramits.gencat.cat/es/tramits/tramits-temes/Inspeccio_tecnica_edificis_ITE_"],
+        pv: ["Gobierno Vasco: buscador de ITE (Euskoregite)", "https://www.euskadi.eus/gobierno-vasco/-/inspeccion-tecnica-de-edificios/"],
+        mad: ["Ayuntamiento de Madrid: consulta del Registro de Edificios (ITE)", "https://sede.madrid.es/"]
+      };
+      function iteRule(prov, muni) {
+        const p = String(prov || "").padStart(2, "0");
+        if (["08", "17", "25", "43"].includes(p)) return { age: 45, name: "ITE (informe IITE)", norma: "Decreto 67/2015 de Cataluña", link: ITE_LINKS.cat };
+        if (muni === "28079") return { age: 30, name: "ITE", norma: "Ordenanza del Ayuntamiento de Madrid", link: ITE_LINKS.mad };
+        if (["05", "09", "24", "34", "37", "40", "42", "47", "49"].includes(p)) return { age: 40, name: "ITE / IEE", norma: "normativa de Castilla y León" };
+        if (["01", "20", "48"].includes(p)) return { age: 50, name: "ITE", norma: "Decreto 117/2018 del País Vasco", link: ITE_LINKS.pv };
+        if (["03", "12", "46"].includes(p)) return { age: 50, name: "IEE", norma: "Decreto 53/2018 de la Comunitat Valenciana" };
+        if (p === "28") return { age: 50, name: "IEE / ITE", norma: "normativa de la Comunidad de Madrid y ordenanza municipal" };
+        return { age: 50, name: "ITE / IEE", norma: "norma estatal de referencia (edificios de más de 50 años) y ordenanza municipal" };
+      }
+      function iteStatus({ prov, muni, year, units = 0, resid = true }) {
+        const y = parseInt(year, 10);
+        if (!y || y < 1500) return { level: "na", text: "Sin año de construcción en el Catastro", hint: "" };
+        const now = new Date().getFullYear();
+        const r = iteRule(prov, muni);
+        const age = now - y;
+        const due = y + r.age;
+        const unifam = units === 1;
+        const base = `${r.name} · ${r.norma}`;
+        if (!resid) return { level: "na", text: `Edificio no residencial (${age} años)`, hint: `La ${r.name} se exige sobre todo a edificios de viviendas; consulta la ordenanza del ayuntamiento.`, rule: r };
+        if (age < r.age) return { level: "ok", text: `No obligatoria todavía: el edificio tiene ${age} años y le tocará en ${due}`, hint: base, rule: r, due };
+        const cycles = Math.floor((now - due) / 10);
+        const next = due + (cycles + 1) * 10;
+        return {
+          level: "warn",
+          text: `Obligatoria desde ${due} (el edificio tiene ${age} años)`,
+          hint: `${base}. Debe tener una inspección vigente: se renueva cada 10 años (la siguiente, hacia ${next}). Ningún registro público permite comprobarlo por internet en toda España: pide el informe y su resultado (favorable o desfavorable) al vendedor o al administrador de la finca.${unifam ? " En viviendas unifamiliares la obligación depende de la comunidad y del ayuntamiento." : ""}`,
+          rule: r, due, next
+        };
+      }
+      function iteRowHtml(st) {
+        const link = st.rule?.link ? ` <a href="${esc(st.rule.link[1])}" target="_blank" rel="noopener">${esc(st.rule.link[0])} ↗</a>` : "";
+        return afRow("Inspección técnica", `<strong>${esc(st.text)}</strong>${st.hint ? `<br><small>${esc(st.hint)}</small>` : ""}${link}`, st.level === "warn" ? "warn" : st.level === "na" ? "na" : "");
+      }
+
+      let ibiSeq = 0;
+      async function loadIbiIte({ codes, zone }) {
+        const seq = ++ibiSeq;
+        const list = document.getElementById("ibiList");
+        if (!list || !codes?.muni) return;
+        const cat = state.catastro;
+        const units = cat?.units || [];
+        const unit = units.length === 1 ? units[0] : null;
+        const sup = state.valSup || unit?.sfc || 0;
+        const value = zone?.price && sup ? zone.price * sup : 0;
+        const years = units.map((u) => parseInt(u.ant, 10)).filter((x) => x > 1500);
+        const year = (years.length ? Math.min(...years) : null) || parseInt(cat?.building?.year, 10) || null;
+        const resid = !units.length || units.some((u) => /vivienda|residencial/i.test(u.uso || ""));
+        let html = "";
+        try {
+          const est = await ibiEstimate({ muni: codes.muni, prov: codes.prov, value });
+          if (seq !== ibiSeq) return;
+          if (!est.ok) html += afRow("IBI", esc(est.reason), "na");
+          else {
+            html += afRow("Tipo del IBI urbano", `<strong>${esc(fmtDec(est.tipo, 3))} %</strong> del valor catastral · ${esc(codes.name || "municipio")} (${esc(String(est.year))})`);
+            html += afRow("Última revisión catastral", est.rev ? `${esc(String(est.rev))}${new Date().getFullYear() - est.rev >= 20 ? " · valores catastrales antiguos, suelen ser bajos frente al mercado" : ""}` : "—");
+            if (est.ibi) {
+              html += afRow("IBI estimado", `<strong>≈ ${esc(fmtEur(Math.round(est.ibi / 10) * 10))}/año</strong> (${esc(fmtEur(Math.round(est.ibiLow / 10) * 10))} – ${esc(fmtEur(Math.round(est.ibiHigh / 10) * 10))}) · unos ${esc(fmtEur(Math.round(est.ibi / 12)))} al mes`);
+              html += afRow("Valor catastral estimado", `≈ ${esc(fmtEur(Math.round(est.vc / 1000) * 1000))}`);
+            } else if (units.length > 1) {
+              html += `<div class="afeccion-row muted">Elige un inmueble del edificio para calcular su IBI.</div>`;
+            }
+            html += `<div class="afeccion-row ibi-calc"><label>¿Sabes el valor catastral? (viene en el recibo del IBI) <input type="text" inputmode="decimal" id="ibiVcInput" placeholder="p. ej. 145.000" /></label><span id="ibiVcOut"></span></div>`;
+            html += `<div class="afeccion-row muted">Tipo oficial: ${esc(est.src)} (${esc(String(est.year))}). El valor catastral se estima como el 50 % del valor de mercado del año de la última revisión del municipio: es orientativo. No incluye bonificaciones (familia numerosa, placas solares…) ni el recargo a viviendas vacías.</div>`;
+            state.ibi = est.ibi ? { anual: est.ibi, low: est.ibiLow, high: est.ibiHigh, tipo: est.tipo, rev: est.rev } : { tipo: est.tipo, rev: est.rev };
+          }
+        } catch (_) {
+          html += afRow("IBI", "No disponible ahora mismo", "na");
+        }
+        const ite = iteStatus({ prov: codes.prov, muni: codes.muni, year, units: units.length, resid });
+        html += iteRowHtml(ite);
+        state.ite = ite;
+        if (seq !== ibiSeq) return;
+        list.innerHTML = html;
+        setText("ibiBadge", state.ibi?.anual ? `≈ ${fmtEur(Math.round(state.ibi.anual / 10) * 10)}/año` : state.ibi?.tipo ? `${fmtDec(state.ibi.tipo, 2)} %` : "—");
+        const inp = document.getElementById("ibiVcInput");
+        inp?.addEventListener("input", () => {
+          const v = parseFloat(inp.value.replace(/\./g, "").replace(",", ".")) || 0;
+          document.getElementById("ibiVcOut").innerHTML = v > 0 && state.ibi?.tipo ? `IBI exacto: <strong>${esc(fmtEur(Math.round((v * state.ibi.tipo) / 100)))}/año</strong> (antes de bonificaciones)` : "";
+        });
+        if (state.marketReport) {
+          const rows = state.marketReport.rows || (state.marketReport.rows = []);
+          if (state.ibi?.anual) rows.push(["IBI estimado", `≈ ${fmtEur(Math.round(state.ibi.anual / 10) * 10)}/año (tipo ${fmtDec(state.ibi.tipo, 3)} %)`]);
+          rows.push(["Inspección técnica (ITE)", ite.text]);
+        }
+      }
+
+      async function listingCostsCheck(item, cat, pr) {
+        const codes = await zoneCodes(item.lat, item.lng, { ignoreCatastro: true });
+        if (!codes?.muni) return null;
+        const units = cat?.ok ? cat.cat?.units || [] : [];
+        const unit = cat?.ok ? cat.unit : null;
+        const years = units.map((u) => parseInt(u.ant, 10)).filter((x) => x > 1500);
+        const year = parseInt(unit?.ant, 10) || (years.length ? Math.min(...years) : null);
+        const area = unit?.sfc || Number(item.area) || 0;
+        // Valor de mercado de referencia: el de la zona (no el precio pedido) para no inflar el IBI
+        const refM2 = pr?.ok && !pr.rent ? pr.ref.v : 0;
+        const value = item.op === "alquilar" ? (refM2 && area ? refM2 * area : 0) : refM2 && area ? refM2 * area : +item.price || 0;
+        const est = await ibiEstimate({ muni: codes.muni, prov: codes.prov, value }).catch(() => null);
+        const resid = !units.length || units.some((u) => /vivienda|residencial/i.test(u.uso || ""));
+        const ite = iteStatus({ prov: codes.prov, muni: codes.muni, year, units: units.length, resid });
+        return { ibi: est, ite, muniName: codes.name };
+      }
+
       async function analyzeListing(item, onPart = () => {}) {
         const price = listingPriceCheck(item).then((r) => { onPart("price", r); return r; }).catch((e) => { const r = { ok: false, reason: e.message }; onPart("price", r); return r; });
         const catP = listingCatastroCheck(item).then((r) => { onPart("catastro", r); return r; }).catch((e) => { const r = { ok: false, reason: e.notFound ? "La referencia catastral del anuncio no existe" : "El Catastro no responde ahora mismo", error: true }; onPart("catastro", r); return r; });
         const cat = await catP;
         const risks = await listingRiskCheck(item, cat?.ok ? (cat.unit?.rc || (String(item.rc || "").length === 20 ? item.rc : cat.rc14)) : String(item.rc || "")).catch(() => []);
         onPart("risks", risks);
-        return { price: await price, catastro: cat, risks };
+        const costs = await listingCostsCheck(item, cat, await price).catch(() => null);
+        onPart("costs", costs);
+        return { price: await price, catastro: cat, risks, costs };
       }
 
       window.VV = {
@@ -8630,7 +8792,7 @@
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
         catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry,
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
-        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
+        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
         showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
         txt: (id) => document.getElementById(id)?.textContent?.trim() || "—"
       };

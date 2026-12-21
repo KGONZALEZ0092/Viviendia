@@ -396,6 +396,23 @@
       if (!rows.length) return `<div class="an-row muted">No disponible ahora mismo</div>`;
       return `<div class="an-risks">${rows.map((x) => `<div class="an-risk an-${x.level}"><span>${LVL[x.level][0]}</span><div><b>${esc(x.label)}</b><small>${esc(x.text)}</small></div></div>`).join("")}</div>`;
     }
+    function costsHtml(c, risksDone) {
+      if (c === undefined) return `<div class="an-row muted">${risksDone ? "Calculando…" : "Esperando al Catastro…"}</div>`;
+      if (!c) return `<div class="an-row muted">No disponible para este punto</div>`;
+      const i = c.ibi;
+      let h = "";
+      if (i?.ok && i.ibi) {
+        const r10 = (v) => fmtEur(Math.round(v / 10) * 10);
+        h += `<div class="an-row"><span class="an-ic">🧾</span><div><b>IBI ≈ ${esc(r10(i.ibi))} al año (${esc(r10(i.ibiLow))} – ${esc(r10(i.ibiHigh))}), unos ${esc(fmtEur(Math.round(i.ibi / 12)))} al mes</b><small>Tipo de ${esc(c.muniName || "el municipio")}: ${esc(String(i.tipo).replace(".", ","))} % (Hacienda, ${esc(String(i.year))}). Última revisión catastral: ${esc(String(i.rev || "—"))}. Valor catastral estimado ≈ ${esc(fmtEur(Math.round(i.vc / 1000) * 1000))}: el exacto está en el recibo del IBI, pídeselo al vendedor.</small></div></div>`;
+      } else if (i?.ok) {
+        h += `<div class="an-row"><span class="an-ic">🧾</span><div><b>Tipo del IBI: ${esc(String(i.tipo).replace(".", ","))} % del valor catastral</b><small>Faltan los metros para estimar el importe. Pide el último recibo del IBI.</small></div></div>`;
+      } else if (i) {
+        h += `<div class="an-row muted">${esc(i.reason || "IBI no disponible")}</div>`;
+      }
+      const t = c.ite;
+      if (t) h += `<div class="an-row"><span class="an-ic">${LVL[t.level === "warn" ? "warn" : t.level][0]}</span><div><b>${esc(t.text)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}${t.rule?.link ? `<small><a href="${esc(t.rule.link[1])}" target="_blank" rel="noopener">${esc(t.rule.link[0])} ↗</a></small>` : ""}</div></div>`;
+      return h || `<div class="an-row muted">No disponible</div>`;
+    }
     function summaryChip(parts) {
       const all = [...(parts.catastro?.ok ? parts.catastro.findings.map((f) => f.level) : []), ...(parts.risks || []).map((x) => x.level)];
       const bad = all.filter((l) => l === "bad").length, warn = all.filter((l) => l === "warn").length;
@@ -410,6 +427,7 @@
         <div class="an-sec"><h4>💶 Precio</h4><div data-an="price"></div></div>
         <div class="an-sec"><h4>🏛️ Comprobación con el Catastro</h4><div data-an="catastro"></div></div>
         <div class="an-sec"><h4>🚦 Riesgos del entorno</h4><div data-an="risks"></div></div>
+        <div class="an-sec"><h4>💸 IBI e inspección técnica (ITE)</h4><div data-an="costs"></div></div>
         <div class="an-note">Análisis automático con datos públicos (Catastro, MITECO, CSN, Agencia Europea de Medio Ambiente, Ministerio de Vivienda${item.lat > 40.5 && item.lng > 0.15 ? ", Generalitat" : ""}). Es orientativo: no sustituye la nota simple, la tasación ni la visita técnica.</div>`;
       const desc = box.querySelector("p");
       (desc || box.lastElementChild).insertAdjacentElement("afterend", card);
@@ -418,13 +436,14 @@
         $("[data-an=price]", card).innerHTML = priceHtml(parts.price, item);
         $("[data-an=catastro]", card).innerHTML = catHtml(parts.catastro);
         $("[data-an=risks]", card).innerHTML = riskHtml(parts.risks);
+        $("[data-an=costs]", card).innerHTML = costsHtml(parts.costs, parts.risks);
         $("[data-an-chip]", card).innerHTML = summaryChip(parts);
         $("[data-an-retry]", card)?.addEventListener("click", () => { anCache.delete(item.id); Object.keys(parts).forEach((k) => delete parts[k]); paint(); run(); });
       };
       const run = () => VV.analyzeListing(item, (k, v) => { parts[k] = v; anCache.set(item.id, parts); if (card.isConnected) paint(); })
         .then(() => track("analisis_anuncio", parts.price?.level || "sin_precio")).catch(() => {});
       paint();
-      if (!(parts.price && parts.catastro && parts.risks)) run();
+      if (!(parts.price && parts.catastro && parts.risks && "costs" in parts)) run();
     }
 
     // Etiqueta de precio en cada tarjeta de la lista de resultados
