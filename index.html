@@ -7750,8 +7750,8 @@
       }
 
       // Municipio y provincia del punto: del Catastro (códigos INE) o, si no hay parcela, del mapa de precios
-      async function zoneCodes(lat, lng) {
-        const cat = state.catastro;
+      async function zoneCodes(lat, lng, { ignoreCatastro = false } = {}) {
+        const cat = ignoreCatastro ? null : state.catastro;
         if (cat?.del && cat?.mun) {
           const p = String(cat.del).padStart(2, "0");
           return { prov: p, muni: p + String(cat.mun).padStart(3, "0"), name: titleCase(cat.municipio) };
@@ -8061,8 +8061,8 @@
       }
 
       // ---------- Radón: zona oficial del CTE (DB HS-6, Apéndice B) por municipio ----------
-      async function radonCteAt(lat, lng) {
-        const [codes, cte] = await Promise.all([zoneCodes(lat, lng), fetchJsonCached(`${DATA_BASE}radon_cte.json`)]);
+      async function radonCteAt(lat, lng, opts) {
+        const [codes, cte] = await Promise.all([zoneCodes(lat, lng, opts), fetchJsonCached(`${DATA_BASE}radon_cte.json`)]);
         if (!codes?.muni) return { known: false };
         return { known: true, zone: cte.muni[codes.muni] || 0, name: codes.name || "" };
       }
@@ -8503,12 +8503,134 @@
       applyTheme(false);
 
       // ===== API para los módulos de pro.js (informe, oficina, prospección...) =====
+      // =====================================================================
+      // ANÁLISIS DE UN ANUNCIO: precio frente al mercado, comprobación con el
+      // Catastro y semáforo de riesgos. No toca el estado de Viviendia Data.
+      // =====================================================================
+      const median = (a) => { const v = a.filter(Number.isFinite).sort((x, y) => x - y); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+      const distM = (a, b) => mainMap.distance([a.lat, a.lng], [b.lat, b.lng]);
+      async function listingPriceCheck(item) {
+        const area = Number(item.area) || 0, price = Number(item.price) || 0;
+        if (!area || !price) return { ok: false, reason: "El anuncio no indica precio o superficie" };
+        const ask = price / area;
+        const rent = item.op === "alquilar";
+        // Comparables: otros anuncios reales de la misma operación y tipo a menos de 2 km
+        const comps = getAllListings().filter((x) => x.id !== item.id && !x.demo === !item.demo && x.op === item.op && x.type === item.type && Number(x.area) > 0 && Number(x.price) > 0 && distM(x, item) <= 2000);
+        const compM2 = comps.length >= 3 ? median(comps.map((x) => x.price / x.area)) : null;
+        let zone = null;
+        try {
+          if (rent) {
+            const sec = await rentSectionAt(item.lat, item.lng);
+            const v = /casa|chalet/i.test(item.type) ? (sec?.vu ?? sec?.vc) : (sec?.vc ?? sec?.vu);
+            if (v) zone = { v, label: `alquiler de referencia de la sección censal (${sec.y})`, kind: "o" };
+          } else {
+            const data = await fetchJsonCached(`${DATA_BASE}precios_mapa.json`, 30000);
+            const m = (data.features || []).find((f) => pointInGeometry(f.geometry, item.lng, item.lat));
+            if (m?.properties?.v) zone = { v: m.properties.v, name: m.properties.n, kind: m.properties.k,
+              label: m.properties.k === "o" ? `valor tasado medio de ${m.properties.n}` : m.properties.k === "e" ? `valor estimado de ${m.properties.n}` : `media de la provincia` };
+          }
+        } catch (_) { zone = null; }
+        // Referencia: comparables si hay suficientes; si no, el dato oficial de la zona (más tolerancia, porque
+        // el valor tasado y el alquiler de referencia son medias de todo el parque, no precios de oferta)
+        const ref = compM2 ? { v: compM2, src: `mediana de ${comps.length} anuncios parecidos a menos de 2 km`, tol: 0.12 } : zone ? { v: zone.v, src: zone.label, tol: zone.kind === "o" ? 0.2 : 0.25 } : null;
+        if (!ref) return { ok: false, ask, reason: "Sin datos de precios para esta zona" };
+        const diff = (ask - ref.v) / ref.v;
+        const level = diff <= -ref.tol ? "low" : diff >= ref.tol * 2 ? "veryhigh" : diff >= ref.tol ? "high" : "fair";
+        return { ok: true, ask, ref, zone, comps: comps.length, diff, level, rent };
+      }
+      async function listingCatastroCheck(item) {
+        let rc = String(item.rc || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+        if (rc.length !== 14 && rc.length !== 20) {
+          const r = await catRcFromCoords(item.lat, item.lng);
+          if (!r.rc14) return { ok: false, reason: r.message || "Sin parcela catastral en el punto del anuncio" };
+          rc = r.rc14;
+        }
+        const cat = catSummarize(rc.slice(0, 14), await catDnprc(rc.slice(0, 14)));
+        const units = cat.units || [];
+        const exact = rc.length === 20 ? units.find((u) => u.rc === rc) || null : units.length === 1 ? units[0] : null;
+        const area = Number(item.area) || 0;
+        const findings = [];
+        const resid = (u) => /vivienda|residencial/i.test(u?.uso || "");
+        const isHome = /piso|casa|chalet|ático/i.test(item.type || "");
+        if (exact) {
+          if (exact.sfc && area) {
+            const d = (area - exact.sfc) / exact.sfc;
+            const a = Math.abs(d);
+            findings.push({ k: "area", level: a <= 0.12 ? "ok" : a <= 0.3 ? "warn" : "bad",
+              text: `Superficie: el anuncio dice ${fmtInt(area)} m² y el Catastro ${fmtInt(exact.sfc)} m² construidos (${d > 0 ? "+" : ""}${Math.round(d * 100)} %)`,
+              hint: a <= 0.12 ? "Coincide (el Catastro incluye la parte de zonas comunes)." : d > 0 ? "El anuncio declara más metros: puede haber ampliaciones no inscritas en el Catastro o un error en el anuncio. Pide la nota simple y el certificado de superficie." : "El anuncio declara menos metros que el Catastro: puede ser superficie útil frente a construida. Pregunta cuál es." });
+          }
+          if (exact.uso) findings.push({ k: "uso", level: isHome && !resid(exact) ? "bad" : !isHome && resid(exact) && /local|nave/i.test(item.type) ? "warn" : "ok",
+            text: `Uso en el Catastro: ${exact.uso}`, hint: isHome && !resid(exact) ? "Se anuncia como vivienda pero el Catastro no la registra como tal: comprueba la cédula de habitabilidad y la licencia de primera ocupación." : "" });
+          if (exact.ant) findings.push({ k: "ant", level: "ok", text: `Año de construcción: ${exact.ant}`, hint: +exact.ant && new Date().getFullYear() - +exact.ant >= 45 ? "Edificio de más de 45 años: pregunta por la inspección técnica (ITE/IEE) y derramas previstas." : "" });
+        } else if (units.length > 1) {
+          const close = area ? units.filter((u) => u.sfc && Math.abs(area - u.sfc) / u.sfc <= 0.12) : [];
+          findings.push({ k: "multi", level: area && !close.length ? "warn" : "ok",
+            text: `Edificio con ${units.length} inmuebles en el Catastro`,
+            hint: !area ? "" : close.length ? `${close.length === 1 ? "Hay un inmueble" : `Hay ${close.length} inmuebles`} con una superficie parecida a la del anuncio (${close.slice(0, 3).map((u) => `${u.loc || "inmueble"}: ${fmtInt(u.sfc)} m²`).join(" · ")}).` : "Ningún inmueble del edificio tiene una superficie parecida a la del anuncio: pide la referencia catastral exacta." });
+        }
+        if (cat.clase === "RU" && isHome) findings.push({ k: "clase", level: "warn", text: "Suelo rústico", hint: "Las obras, ampliaciones y algunas hipotecas tienen más limitaciones que en suelo urbano." });
+        if (cat.supSuelo && /casa|chalet|terreno/i.test(item.type || "")) findings.push({ k: "parcela", level: "ok", text: `Parcela: ${fmtInt(cat.supSuelo)} m² de suelo` });
+        const worst = findings.some((f) => f.level === "bad") ? "bad" : findings.some((f) => f.level === "warn") ? "warn" : "ok";
+        return { ok: true, rc: exact?.rc || rc, rc14: rc.slice(0, 14), cat, unit: exact, findings, worst };
+      }
+      async function listingRiskCheck(item, rcForCee) {
+        const { lat, lng } = item;
+        const cata = inCatalonia(lat, lng);
+        const [fluv, mar, radon, cte, noise, diba, cee] = await Promise.allSettled([
+          checkFlood(lat, lng, "fluvial"), checkFlood(lat, lng, "marina"), radonAt(lat, lng), radonCteAt(lat, lng, { ignoreCatastro: true }), noiseAt(lat, lng),
+          cata ? checkDiba(lat, lng) : Promise.resolve(null),
+          cata && rcForCee ? fetchCeeCatalonia(rcForCee).then((rows) => ceeLatestList(rows || [], rcForCee)) : Promise.resolve(null)
+        ]);
+        const rows = [];
+        const val = (r) => (r.status === "fulfilled" ? r.value : undefined);
+        const flood = [val(fluv), val(mar)];
+        if (flood.every((x) => x === undefined)) rows.push({ k: "flood", label: "Inundabilidad", level: "na", text: "No disponible ahora mismo" });
+        else {
+          const hit = flood.filter((x) => x?.inside).sort((a, b) => a.period - b.period)[0];
+          rows.push({ k: "flood", label: "Inundabilidad", level: !hit ? "ok" : hit.period <= 10 ? "bad" : hit.period <= 100 ? "bad" : "warn",
+            text: !hit ? "Fuera de zonas inundables (500 años)" : `Zona inundable de ${hit.period} años${hit.depth != null ? ` · calado estimado ${fmtDepth(hit.depth)}` : ""}` });
+        }
+        const rz = val(cte), rp = val(radon);
+        if (rz?.known || RADON_CATS[rp]) {
+          const lvl = rz?.zone === 2 || rp >= 4 ? "bad" : rz?.zone === 1 || rp === 3 ? "warn" : "ok";
+          rows.push({ k: "radon", label: "Radón", level: lvl, text: [rz?.known ? (rz.zone ? `Zona ${rz.zone === 2 ? "II" : "I"} del CTE` : "Municipio sin zona CTE") : "", RADON_CATS[rp] ? `potencial ${RADON_CATS[rp].level.toLowerCase()} (${RADON_CATS[rp].range})` : ""].filter(Boolean).join(" · ") });
+        } else rows.push({ k: "radon", label: "Radón", level: "na", text: "Sin dato" });
+        const nz = val(noise);
+        if (nz === undefined) rows.push({ k: "noise", label: "Ruido", level: "na", text: "No disponible ahora mismo" });
+        else rows.push({ k: "noise", label: "Ruido", level: !nz.length ? "ok" : nz[0].v >= 3 ? "bad" : "warn", text: nz.length ? nz.slice(0, 2).map((h) => `${NOISE_BANDS[h.v]} (${NOISE_SOURCES[h.s]})`).join(" · ") : "Por debajo de 55 dB o fuera del mapa europeo de ruido" });
+        if (cata) {
+          const d = val(diba);
+          if (d) {
+            const prot = [...d.natura.map((n) => `Red Natura: ${n}`), ...d.pein.map((n) => `PEIN: ${n}`), ...d.parcs.map((n) => `Parque: ${n}`)];
+            rows.push({ k: "prot", label: "Espacios protegidos", level: prot.length ? "warn" : "ok", text: prot.length ? prot.slice(0, 2).join(" · ") : "Fuera de espacios protegidos" });
+            if (d.clas?._value) { const c = d.clas._value; rows.push({ k: "urb", label: "Urbanismo", level: /^SNU/i.test(c) ? "warn" : "ok", text: MUC_CLASES[c] ? `${MUC_CLASES[c]} (${c})` : String(c) }); }
+          } else rows.push({ k: "prot", label: "Espacios protegidos", level: "na", text: "No disponible ahora mismo" });
+          const ce = val(cee);
+          if (ce?.length === 1 || (ce?.length && String(rcForCee).length === 20)) {
+            const r = ce[0];
+            const l = String(r.qualificaci_de_consum_d || "").toUpperCase();
+            if (l) rows.push({ k: "cee", label: "Certificado energético", level: "ABC".includes(l) ? "ok" : "D" === l || "E" === l ? "warn" : "bad", text: `Letra ${l} de consumo${r.data_entrada ? ` · registrado en ${String(r.data_entrada).slice(0, 4)}` : ""}` });
+          } else if (ce?.length > 1) rows.push({ k: "cee", label: "Certificado energético", level: "na", text: `${ce.length} certificados en el edificio: hace falta la referencia del piso` });
+          else if (ce) rows.push({ k: "cee", label: "Certificado energético", level: "warn", text: "No consta en el registro de la Generalitat (obligatorio para vender o alquilar)" });
+        }
+        return rows;
+      }
+      async function analyzeListing(item, onPart = () => {}) {
+        const price = listingPriceCheck(item).then((r) => { onPart("price", r); return r; }).catch((e) => { const r = { ok: false, reason: e.message }; onPart("price", r); return r; });
+        const catP = listingCatastroCheck(item).then((r) => { onPart("catastro", r); return r; }).catch((e) => { const r = { ok: false, reason: e.notFound ? "La referencia catastral del anuncio no existe" : "El Catastro no responde ahora mismo", error: true }; onPart("catastro", r); return r; });
+        const cat = await catP;
+        const risks = await listingRiskCheck(item, cat?.ok ? (cat.unit?.rc || (String(item.rc || "").length === 20 ? item.rc : cat.rc14)) : String(item.rc || "")).catch(() => []);
+        onPart("risks", risks);
+        return { price: await price, catastro: cat, risks };
+      }
+
       window.VV = {
         state, map: mainMap, get sb() { return sb; }, get user() { return currentUser; },
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
         catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry,
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
-        portalState, listingMatchesSearch, pointInPoly, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
+        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
         showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
         txt: (id) => document.getElementById(id)?.textContent?.trim() || "—"
       };

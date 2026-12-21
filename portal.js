@@ -365,6 +365,89 @@
     msgBtn?.addEventListener("click", () => openInbox());
 
     // =====================================================================
+    // 6. ANÁLISIS VIVIENDIA DE CADA ANUNCIO: precio, Catastro y riesgos
+    // =====================================================================
+    const LVL = { ok: ["🟢", "Bien"], warn: ["🟡", "Revisar"], bad: ["🔴", "Atención"], na: ["⚪", "Sin dato"] };
+    const PRICE_TXT = {
+      low: ["🟢", "Por debajo de mercado", "Posible oportunidad: compara con otros pisos de la zona y pregunta el motivo."],
+      fair: ["🔵", "En precio de mercado", ""],
+      high: ["🟠", "Por encima de mercado", "Puede haber margen para negociar."],
+      veryhigh: ["🔴", "Muy por encima de mercado", "Pide justificación del precio (reforma, vistas, extras…)."]
+    };
+    const pctS = (d) => `${d > 0 ? "+" : ""}${Math.round(d * 100)} %`;
+    function priceHtml(r, item) {
+      if (!r) return `<div class="an-row muted">Calculando…</div>`;
+      if (!r.ok) return `<div class="an-row muted">${esc(r.reason || "Sin datos")}</div>`;
+      const [ic, t, hint] = PRICE_TXT[r.level];
+      const unit = r.rent ? " €/m² al mes" : " €/m²";
+      const f = (v) => (r.rent ? v.toFixed(1).replace(".", ",") : fmtInt(Math.round(v)));
+      return `<div class="an-price an-${r.level}"><b>${ic} ${esc(t)}</b><span>${esc(f(r.ask))}${unit} frente a ${esc(f(r.ref.v))}${unit} (${esc(pctS(r.diff))})</span></div>
+        <div class="an-note">Referencia: ${esc(r.ref.src)}.${hint ? ` ${esc(hint)}` : ""}${r.comps < 3 && !r.rent ? " Los precios de oferta suelen estar algo por encima del valor tasado medio, por eso el margen es amplio." : ""}</div>`;
+    }
+    function catHtml(r) {
+      if (!r) return `<div class="an-row muted">Consultando el Catastro…</div>`;
+      if (!r.ok) return `<div class="an-row muted">${esc(r.reason || "Sin datos")}${r.error ? ` <button type="button" class="an-retry" data-an-retry>Reintentar</button>` : ""}</div>`;
+      if (!r.findings.length) return `<div class="an-row muted">Parcela ${esc(r.rc14)}: el Catastro no da datos comparables.</div>`;
+      return r.findings.map((f) => `<div class="an-row"><span class="an-ic">${LVL[f.level][0]}</span><div><b>${esc(f.text)}</b>${f.hint ? `<small>${esc(f.hint)}</small>` : ""}</div></div>`).join("")
+        + `<div class="an-note">Referencia catastral ${esc(r.rc)}. Datos públicos del Catastro: no incluyen titulares ni cargas (para eso, la nota simple).</div>`;
+    }
+    function riskHtml(rows) {
+      if (!rows) return `<div class="an-row muted">Consultando servicios oficiales…</div>`;
+      if (!rows.length) return `<div class="an-row muted">No disponible ahora mismo</div>`;
+      return `<div class="an-risks">${rows.map((x) => `<div class="an-risk an-${x.level}"><span>${LVL[x.level][0]}</span><div><b>${esc(x.label)}</b><small>${esc(x.text)}</small></div></div>`).join("")}</div>`;
+    }
+    function summaryChip(parts) {
+      const all = [...(parts.catastro?.ok ? parts.catastro.findings.map((f) => f.level) : []), ...(parts.risks || []).map((x) => x.level)];
+      const bad = all.filter((l) => l === "bad").length, warn = all.filter((l) => l === "warn").length;
+      if (!parts.risks) return "";
+      return bad ? `<span class="an-chip bad">🔴 ${bad} ${bad === 1 ? "punto de atención" : "puntos de atención"}</span>` : warn ? `<span class="an-chip warn">🟡 ${warn} ${warn === 1 ? "cosa a revisar" : "cosas a revisar"}</span>` : `<span class="an-chip ok">🟢 Sin avisos</span>`;
+    }
+    const anCache = new Map();
+    function mountAnalysis(item, box) {
+      const card = document.createElement("section");
+      card.className = "an-card";
+      card.innerHTML = `<div class="an-head"><b>🧭 Análisis Viviendia</b><span data-an-chip></span></div>
+        <div class="an-sec"><h4>💶 Precio</h4><div data-an="price"></div></div>
+        <div class="an-sec"><h4>🏛️ Comprobación con el Catastro</h4><div data-an="catastro"></div></div>
+        <div class="an-sec"><h4>🚦 Riesgos del entorno</h4><div data-an="risks"></div></div>
+        <div class="an-note">Análisis automático con datos públicos (Catastro, MITECO, CSN, Agencia Europea de Medio Ambiente, Ministerio de Vivienda${item.lat > 40.5 && item.lng > 0.15 ? ", Generalitat" : ""}). Es orientativo: no sustituye la nota simple, la tasación ni la visita técnica.</div>`;
+      const desc = box.querySelector("p");
+      (desc || box.lastElementChild).insertAdjacentElement("afterend", card);
+      const parts = anCache.get(item.id) || {};
+      const paint = () => {
+        $("[data-an=price]", card).innerHTML = priceHtml(parts.price, item);
+        $("[data-an=catastro]", card).innerHTML = catHtml(parts.catastro);
+        $("[data-an=risks]", card).innerHTML = riskHtml(parts.risks);
+        $("[data-an-chip]", card).innerHTML = summaryChip(parts);
+        $("[data-an-retry]", card)?.addEventListener("click", () => { anCache.delete(item.id); Object.keys(parts).forEach((k) => delete parts[k]); paint(); run(); });
+      };
+      const run = () => VV.analyzeListing(item, (k, v) => { parts[k] = v; anCache.set(item.id, parts); if (card.isConnected) paint(); })
+        .then(() => track("analisis_anuncio", parts.price?.level || "sin_precio")).catch(() => {});
+      paint();
+      if (!(parts.price && parts.catastro && parts.risks)) run();
+    }
+
+    // Etiqueta de precio en cada tarjeta de la lista de resultados
+    const priceCache = new Map();
+    const LBL_SHORT = { low: ["low", "🟢 Bajo mercado"], fair: ["fair", "🔵 En mercado"], high: ["high", "🟠 Sobre mercado"], veryhigh: ["veryhigh", "🔴 Muy por encima"] };
+    async function labelCards() {
+      const cards = $$("#prList .pr-card[data-pr-id]:not([data-lbl])");
+      for (const c of cards) {
+        c.dataset.lbl = "1";
+        const id = c.dataset.prId;
+        const item = (VV.getAllListings() || []).find((x) => x.id === id);
+        if (!item) continue;
+        if (!priceCache.has(id)) priceCache.set(id, VV.listingPriceCheck(item).catch(() => null));
+        const r = await priceCache.get(id);
+        if (!r?.ok || !c.isConnected) continue;
+        const [cls, txt] = LBL_SHORT[r.level];
+        c.querySelector("div")?.insertAdjacentHTML("beforeend", `<span class="pr-lbl ${cls}" title="${esc(`${pctS(r.diff)} frente a la referencia: ${r.ref.src}`)}">${txt}</span>`);
+      }
+    }
+    const prList = $("#prList");
+    if (prList) new MutationObserver(() => labelCards()).observe(prList, { childList: true });
+
+    // =====================================================================
     // 5. EN CADA ANUNCIO: CONTACTAR Y CALCULADORA DE HIPOTECA
     // =====================================================================
     const HIP_KEY = "viviendia_hip_prefs_v1";
@@ -377,6 +460,7 @@
     document.addEventListener("vv:listing", (ev) => {
       const { item, box, isOwner } = ev.detail || {};
       if (!item || !box) return;
+      try { mountAnalysis(item, box); } catch (e) { console.warn("Análisis del anuncio", e); }
       const btn = $("#btnContactAdvertiser", box);
       if (btn) {
         btn.textContent = isOwner ? "💬 Ver mensajes de este anuncio" : "💬 Contactar";
