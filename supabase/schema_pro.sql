@@ -574,3 +574,222 @@ drop policy if exists "listing_messages: marcar leído" on public.listing_messag
 create policy "listing_messages: marcar leído" on public.listing_messages
   for update to authenticated using (auth.uid() in (buyer_id, owner_id)) with check (auth.uid() in (buyer_id, owner_id));
 grant select, insert, update on public.listing_messages to authenticated;
+
+-- =====================================================================
+-- 15. HISTORIAL DEL ANUNCIO, PASAPORTE DEL INMUEBLE Y DEMANDA
+-- =====================================================================
+
+-- 15.1 Visitas por anuncio y día (solo se escriben con la función; no se leen filas sueltas)
+create table if not exists public.listing_views (
+  listing_id uuid not null references public.listings (id) on delete cascade,
+  day        date not null default current_date,
+  n          integer not null default 0,
+  primary key (listing_id, day)
+);
+alter table public.listing_views enable row level security;
+revoke all on public.listing_views from anon, authenticated;
+
+create or replace function public.track_listing_view(p_listing uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_owner uuid;
+begin
+  select owner_id into v_owner from listings where id = p_listing and status = 'published';
+  if v_owner is null then return; end if;
+  if auth.uid() is not null and auth.uid() = v_owner then return; end if; -- el anunciante no se cuenta
+  insert into listing_views (listing_id, day, n) values (p_listing, current_date, 1)
+  on conflict (listing_id, day) do update set n = listing_views.n + 1 where listing_views.n < 1000000;
+end $$;
+revoke all on function public.track_listing_view(uuid) from public;
+grant execute on function public.track_listing_view(uuid) to anon, authenticated;
+
+-- 15.2 Historial de precios (público, como el propio anuncio)
+create table if not exists public.listing_price_history (
+  id         bigserial primary key,
+  listing_id uuid not null references public.listings (id) on delete cascade,
+  price      numeric(12, 2) not null,
+  changed_at timestamptz not null default now()
+);
+create index if not exists listing_price_history_listing on public.listing_price_history (listing_id, changed_at);
+create or replace function public.listing_price_log()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' or new.price is distinct from old.price then
+    insert into listing_price_history (listing_id, price, changed_at) values (new.id, new.price, case when tg_op = 'INSERT' then new.created_at else now() end);
+  end if;
+  return null;
+end $$;
+drop trigger if exists listing_price_log on public.listings;
+create trigger listing_price_log after insert or update of price on public.listings
+  for each row execute function public.listing_price_log();
+-- Precio inicial de los anuncios que ya existían
+insert into public.listing_price_history (listing_id, price, changed_at)
+select l.id, l.price, l.created_at from public.listings l
+where not exists (select 1 from public.listing_price_history h where h.listing_id = l.id);
+alter table public.listing_price_history enable row level security;
+drop policy if exists "listing_price_history: público" on public.listing_price_history;
+create policy "listing_price_history: público" on public.listing_price_history
+  for select to anon, authenticated using (exists (select 1 from listings l where l.id = listing_id and l.status = 'published'));
+grant select on public.listing_price_history to anon, authenticated;
+
+-- 15.3 Resumen público del anuncio: días publicado, visitas, contactos y precios
+create or replace function public.listing_history(p_listing uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'created_at', l.created_at,
+    'views_total', coalesce((select sum(n) from listing_views v where v.listing_id = l.id), 0),
+    'views_7d', coalesce((select sum(n) from listing_views v where v.listing_id = l.id and v.day > current_date - 7), 0),
+    'views_by_day', coalesce((select jsonb_agg(jsonb_build_array(v.day, v.n) order by v.day) from listing_views v where v.listing_id = l.id and v.day > current_date - 60), '[]'::jsonb),
+    'contacts', (select count(distinct m.buyer_id) from listing_messages m where m.listing_id = l.id),
+    'prices', coalesce((select jsonb_agg(jsonb_build_array(h.changed_at, h.price) order by h.changed_at) from listing_price_history h where h.listing_id = l.id), '[]'::jsonb)
+  )
+  from listings l where l.id = p_listing and (l.status = 'published' or l.owner_id = auth.uid());
+$$;
+revoke all on function public.listing_history(uuid) from public;
+grant execute on function public.listing_history(uuid) to anon, authenticated;
+
+-- 15.4 Pasaporte del inmueble: documentos aportados y revisados por Viviendia
+-- Los archivos son PRIVADOS (la nota simple lleva datos personales): el público solo ve
+-- qué documentos hay y si Viviendia los ha revisado, nunca el archivo.
+create table if not exists public.vv_admins (
+  user_id uuid primary key references auth.users (id) on delete cascade
+);
+alter table public.vv_admins enable row level security;
+drop policy if exists "vv_admins: verme" on public.vv_admins;
+create policy "vv_admins: verme" on public.vv_admins for select to authenticated using (user_id = auth.uid());
+grant select on public.vv_admins to authenticated;
+-- Para nombrar revisor a una cuenta (desde el SQL Editor):
+--   insert into public.vv_admins (user_id) select id from auth.users where email = 'TU_EMAIL';
+create or replace function public.is_vv_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from vv_admins where user_id = auth.uid());
+$$;
+grant execute on function public.is_vv_admin() to authenticated;
+
+create table if not exists public.property_docs (
+  id          uuid primary key default gen_random_uuid(),
+  rc          text not null check (rc ~ '^[0-9A-Z]{14}([0-9A-Z]{6})?$'),
+  listing_id  uuid references public.listings (id) on delete set null,
+  kind        text not null check (kind in ('nota_simple', 'cee', 'ite', 'cedula', 'otro')),
+  file_path   text not null check (char_length(file_path) <= 300),
+  file_name   text not null default '' check (char_length(file_name) <= 160),
+  doc_date    date,
+  uploaded_by uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  status      text not null default 'pendiente' check (status in ('pendiente', 'revisado', 'rechazado')),
+  review_note text not null default '' check (char_length(review_note) <= 300),
+  reviewed_by uuid references auth.users (id) on delete set null,
+  reviewed_at timestamptz
+);
+create index if not exists property_docs_rc on public.property_docs (left(rc, 14));
+create or replace function public.property_docs_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.uploaded_by := auth.uid();
+    new.status := 'pendiente'; new.review_note := ''; new.reviewed_by := null; new.reviewed_at := null; new.created_at := now();
+    if split_part(new.file_path, '/', 1) <> auth.uid()::text then raise exception 'Ruta de archivo no válida'; end if;
+    if (select count(*) from property_docs where uploaded_by = auth.uid() and created_at > now() - interval '1 day') >= 40 then
+      raise exception 'Has subido demasiados documentos hoy';
+    end if;
+  else
+    if not is_vv_admin() then raise exception 'Solo el equipo de Viviendia puede revisar documentos'; end if;
+    new.id := old.id; new.rc := old.rc; new.file_path := old.file_path; new.file_name := old.file_name;
+    new.uploaded_by := old.uploaded_by; new.created_at := old.created_at; new.kind := old.kind;
+    new.reviewed_by := auth.uid(); new.reviewed_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists property_docs_guard on public.property_docs;
+create trigger property_docs_guard before insert or update on public.property_docs
+  for each row execute function public.property_docs_guard();
+alter table public.property_docs enable row level security;
+drop policy if exists "property_docs: ver los míos o revisar" on public.property_docs;
+create policy "property_docs: ver los míos o revisar" on public.property_docs
+  for select to authenticated using (uploaded_by = auth.uid() or public.is_vv_admin());
+drop policy if exists "property_docs: subir" on public.property_docs;
+create policy "property_docs: subir" on public.property_docs
+  for insert to authenticated with check (uploaded_by = auth.uid());
+drop policy if exists "property_docs: revisar" on public.property_docs;
+create policy "property_docs: revisar" on public.property_docs
+  for update to authenticated using (public.is_vv_admin()) with check (public.is_vv_admin());
+drop policy if exists "property_docs: borrar los míos" on public.property_docs;
+create policy "property_docs: borrar los míos" on public.property_docs
+  for delete to authenticated using (uploaded_by = auth.uid() and status <> 'revisado');
+grant select, insert, update, delete on public.property_docs to authenticated;
+
+-- Lo que ve el público: tipo de documento, estado y fechas (sin archivo ni autor)
+create or replace function public.property_docs_public(p_rc text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('kind', kind, 'status', status, 'doc_date', doc_date, 'reviewed_at', reviewed_at, 'rc', rc) order by created_at desc), '[]'::jsonb)
+  from property_docs where left(rc, 14) = left(upper(p_rc), 14) and status <> 'rechazado';
+$$;
+grant execute on function public.property_docs_public(text) to anon, authenticated;
+-- Sello «Documentación revisada» en las tarjetas: referencias con nota simple revisada
+create or replace function public.property_docs_verified(p_rcs text[])
+returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(distinct left(rc, 14)), '{}') from property_docs
+  where status = 'revisado' and kind = 'nota_simple' and left(rc, 14) = any (select left(upper(x), 14) from unnest(p_rcs) x);
+$$;
+grant execute on function public.property_docs_verified(text[]) to anon, authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('property-docs', 'property-docs', false, 10485760, array['application/pdf', 'image/jpeg', 'image/png'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "property-docs: subir en carpeta propia" on storage.objects;
+create policy "property-docs: subir en carpeta propia" on storage.objects for insert to authenticated
+  with check (bucket_id = 'property-docs' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "property-docs: ver propios o revisar" on storage.objects;
+create policy "property-docs: ver propios o revisar" on storage.objects for select to authenticated
+  using (bucket_id = 'property-docs' and ((storage.foldername(name))[1] = (select auth.uid())::text or public.is_vv_admin()));
+drop policy if exists "property-docs: borrar propios" on storage.objects;
+create policy "property-docs: borrar propios" on storage.objects for delete to authenticated
+  using (bucket_id = 'property-docs' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- 15.5 Mapa de demanda: búsquedas guardadas agregadas por celdas (mínimo 3 por celda,
+-- para que no se pueda identificar a nadie) y visitas de los últimos 30 días
+create or replace function public.demand_cells(p_s double precision, p_w double precision, p_n double precision, p_e double precision, p_cell double precision default 0.02)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_cell double precision := greatest(0.005, least(0.5, coalesce(p_cell, 0.02)));
+begin
+  if auth.uid() is null then raise exception 'Inicia sesión para ver la demanda'; end if;
+  return (
+    with s as (
+      select op, type, filters,
+        case when polygon is not null then (select avg((p->>0)::float) from jsonb_array_elements(polygon) p) else ((bbox->>0)::float + (bbox->>2)::float) / 2 end as lat,
+        case when polygon is not null then (select avg((p->>1)::float) from jsonb_array_elements(polygon) p) else ((bbox->>1)::float + (bbox->>3)::float) / 2 end as lng
+      from saved_searches
+      where updated_at > now() - interval '180 days'
+        and (polygon is not null or (bbox is not null and abs((bbox->>2)::float - (bbox->>0)::float) < 0.6))
+    ), d as (
+      select floor(lat / v_cell) as gy, floor(lng / v_cell) as gx, op,
+        count(*) as n,
+        percentile_cont(0.5) within group (order by nullif(filters->>'pmax', '')::numeric) as pmax,
+        percentile_cont(0.5) within group (order by nullif(filters->>'rooms', '')::numeric) as rooms,
+        mode() within group (order by type) as type
+      from s where lat between p_s and p_n and lng between p_w and p_e
+      group by 1, 2, 3 having count(*) >= 3
+    ), v as (
+      select floor(l.lat / v_cell) as gy, floor(l.lng / v_cell) as gx, l.op, sum(w.n) as views
+      from listing_views w join listings l on l.id = w.listing_id
+      where w.day > current_date - 30 and l.lat between p_s and p_n and l.lng between p_w and p_e
+      group by 1, 2, 3
+    )
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'lat', (coalesce(d.gy, v.gy) + 0.5) * v_cell, 'lng', (coalesce(d.gx, v.gx) + 0.5) * v_cell, 'cell', v_cell,
+      'op', coalesce(d.op, v.op), 'searches', coalesce(d.n, 0), 'pmax', d.pmax, 'rooms', d.rooms, 'type', d.type, 'views', coalesce(v.views, 0))), '[]'::jsonb)
+    from d full join v on d.gy = v.gy and d.gx = v.gx and d.op = v.op
+  );
+end $$;
+revoke all on function public.demand_cells(double precision, double precision, double precision, double precision, double precision) from public;
+grant execute on function public.demand_cells(double precision, double precision, double precision, double precision, double precision) to authenticated;
+
+-- 15.6 Visitas y contactos de varios anuncios a la vez (para el índice Viviendia y la Oficina)
+create or replace function public.listings_stats(p_ids uuid[])
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(l.id, jsonb_build_object(
+    'views_30d', coalesce((select sum(n) from listing_views v where v.listing_id = l.id and v.day > current_date - 30), 0),
+    'views_total', coalesce((select sum(n) from listing_views v where v.listing_id = l.id), 0),
+    'contacts', (select count(distinct m.buyer_id) from listing_messages m where m.listing_id = l.id))), '{}'::jsonb)
+  from listings l where l.id = any (p_ids[1:500]) and l.status = 'published';
+$$;
+grant execute on function public.listings_stats(uuid[]) to anon, authenticated;

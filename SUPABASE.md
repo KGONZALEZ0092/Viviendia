@@ -59,3 +59,14 @@ políticas del paso 2. **Nunca** pongas en `config.js` la clave **service_role /
 1. Abre la web → botón **+** (Publicar) → te pedirá el correo → abre el enlace que llega.
 2. Publica un anuncio con fotos: debe aparecer en **Table Editor → listings** y en **Storage → listing-photos**.
 3. Abre tu anuncio: verás **"Eliminar mi anuncio"**. En anuncios de otras personas no aparece.
+
+## Pasaporte del inmueble: revisores de documentos
+
+Los documentos que aportan propietarios y agentes (nota simple, certificado energético, ITE, cédula) se guardan en el bucket privado `property-docs` y nunca se publican. Para que una cuenta pueda revisarlos (Oficina → Herramientas → Revisar documentos), ejecuta en el SQL Editor:
+
+```sql
+insert into public.vv_admins (user_id)
+select id from auth.users where email = 'TU_EMAIL';
+```
+
+Cuando la nota simple de un inmueble está revisada, su pasaporte y sus anuncios muestran el sello «✔ Documentación revisada».

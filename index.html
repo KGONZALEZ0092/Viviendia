@@ -2795,6 +2795,7 @@
               Pincha en el mapa
             </a>
             <button type="button" class="btn-copy-rc" id="btnCopyRc" aria-label="Copiar referencia catastral">📋 Copiar</button>
+            <button type="button" class="btn-copy-rc" id="btnPassport" aria-label="Pasaporte del inmueble" title="Pasaporte del inmueble: documentación, riesgos, IBI e historial">🪪 Pasaporte</button>
           </div>
         </div>
 
@@ -3885,6 +3886,7 @@
           lng: row.lng,
           extras: Array.isArray(row.extras) ? row.extras : [],
           photos: Array.isArray(row.photos) ? row.photos : [],
+          createdAt: row.created_at || null,
           desc: row.description || ""
         };
       }
@@ -8792,7 +8794,7 @@
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
         catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry,
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
-        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
+        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, listingRiskCheck, listingCatastroCheck, listingCostsCheck, catDnprc, catSummarize, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
         showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
         txt: (id) => document.getElementById(id)?.textContent?.trim() || "—"
       };
@@ -8806,5 +8808,6 @@
   <script src="./popups.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>
+  <script src="./inmueble.js"></script>
 </body>
 </html>

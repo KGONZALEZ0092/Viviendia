@@ -440,10 +440,12 @@
         $("[data-an-chip]", card).innerHTML = summaryChip(parts);
         $("[data-an-retry]", card)?.addEventListener("click", () => { anCache.delete(item.id); Object.keys(parts).forEach((k) => delete parts[k]); paint(); run(); });
       };
-      const run = () => VV.analyzeListing(item, (k, v) => { parts[k] = v; anCache.set(item.id, parts); if (card.isConnected) paint(); })
+      const emit = () => document.dispatchEvent(new CustomEvent("vv:analysis", { detail: { item, parts } }));
+      const run = () => VV.analyzeListing(item, (k, v) => { parts[k] = v; anCache.set(item.id, parts); if (card.isConnected) paint(); emit(); })
         .then(() => track("analisis_anuncio", parts.price?.level || "sin_precio")).catch(() => {});
       paint();
       if (!(parts.price && parts.catastro && parts.risks && "costs" in parts)) run();
+      else setTimeout(emit, 0);
     }
 
     // Etiqueta de precio en cada tarjeta de la lista de resultados

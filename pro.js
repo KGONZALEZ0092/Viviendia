@@ -843,7 +843,7 @@
       recalc();
     }
 
-    window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA }, _ui: { openModal, closeModal, head } };
+    window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA }, _ui: { openModal, closeModal, head, requirePro: (n) => requirePro(n) } };
     const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
       comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, startTrial, trialAvailable, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
@@ -1958,6 +1958,10 @@
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="shares">Ver mis fichas</button></div></div>
         <div class="of-item"><div class="of-item-title">📦 Exportar e importar anuncios</div><div class="of-item-meta">XML Kyero, CSV o texto para publicar en otros portales, e importación de tu cartera desde XML o CSV.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="export">Exportar</button><button type="button" class="pro-btn sm ghost" data-t="import">Importar</button></div></div>
+        <div class="of-item"><div class="of-item-title">📊 Demanda e índice Viviendia</div><div class="of-item-meta">Dónde buscan los compradores y con qué presupuesto, y el precio real de oferta, las rebajas y los días publicados por municipio.</div>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="demand">Abrir</button></div></div>
+        <div class="of-item"><div class="of-item-title">🪪 Revisar documentos</div><div class="of-item-meta">Solo para el equipo de Viviendia: notas simples, certificados e ITE aportados por los anunciantes.</div>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm ghost" data-t="docs">Abrir</button></div></div>
         <div class="of-item"><div class="of-item-title">🧮 Calculadoras</div><div class="of-item-meta">Gastos de compraventa por comunidad, cuota de hipoteca y rentabilidad.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="calc">Abrir</button></div></div>
       </div>`;
@@ -1965,6 +1969,8 @@
         if (b.dataset.t === "report") { closeModal(); window.VVPro.openReport(); }
         else if (b.dataset.t === "prospect") { closeModal(); openProspect(); }
         else if (b.dataset.t === "shares") window.VVPro.openSharedList();
+        else if (b.dataset.t === "demand") window.VVInmueble?.openDemand();
+        else if (b.dataset.t === "docs") window.VVInmueble?.openReview();
         else if (b.dataset.t === "export" || b.dataset.t === "import") window.VVPro.openExport({ tab: b.dataset.t === "import" ? "imp" : "exp" });
         else window.VVPro.openCalculators();
       }));
