@@ -2313,6 +2313,7 @@
       .brand-word { text-shadow: none !important; }
       .settings-btn { box-shadow: none; width: 38px; height: 38px; }
       .settings-btn::after { content: "Ajustes"; font-size: 0.8rem; font-weight: 700; margin-left: 6px; }
+      .msg-btn::after { content: "Mensajes"; }
       .settings-btn { width: auto; padding: 0 14px 0 12px; border-radius: 10px; }
 
       /* Menú principal dentro de la barra superior */
@@ -2443,6 +2444,9 @@
     </div>
 
     <div class="top-nav-right">
+    <button type="button" id="btnMessages" class="settings-btn msg-btn" aria-label="Mensajes" title="Mensajes con anunciantes y compradores" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="msg-badge" id="msgBadge" hidden></span>
+    </button>
     <button type="button" id="btnSettings" class="settings-btn" aria-label="Ajustes" title="Ajustes: tema, mapa y preferencias">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -2539,6 +2543,29 @@
     <form class="pr-search" id="prSearchForm">
       <input type="search" id="prQuery" class="p-input" placeholder="Buscar otra zona (ej. Córdoba)" aria-label="Buscar zona" />
       <button type="submit" class="btn-accent">Buscar</button>
+    </form>
+    <div class="pr-tools">
+      <button type="button" class="pr-tool" id="btnPrFilters" aria-expanded="false" aria-controls="prAdv">⚙️ Filtros <span class="pr-badge" id="prFiltersN" hidden></span></button>
+      <button type="button" class="pr-tool" id="btnPrDraw" title="Dibuja en el mapa la zona exacta donde buscas">✏️ Dibujar zona</button>
+      <button type="button" class="pr-tool" id="btnPrSave" title="Guarda esta búsqueda y te avisamos de los anuncios nuevos">🔔 Guardar búsqueda</button>
+    </div>
+    <form class="pr-adv" id="prAdv" hidden>
+      <div class="pr-adv-mob">
+        <label>Tipo<select id="prTypeM" class="p-input"><option value="all">Todos</option><option value="Piso">Pisos</option><option value="Casa o chalet">Casas o chalets</option><option value="Ático">Áticos</option><option value="Local o nave">Locales y oficinas</option><option value="Terreno">Terrenos</option></select></label>
+        <label>Ordenar<select id="prSortM" class="p-input"><option value="recent">Más recientes</option><option value="price-asc">Precio: más bajo</option><option value="price-desc">Precio: más alto</option><option value="m2-asc">€/m²: más bajo</option><option value="area-desc">Más grandes</option></select></label>
+      </div>
+      <div class="pr-adv-row">
+        <label>Precio mínimo<input type="text" inputmode="numeric" id="prPmin" class="p-input" placeholder="Sin mínimo" /></label>
+        <label>Precio máximo<input type="text" inputmode="numeric" id="prPmax" class="p-input" placeholder="Sin máximo" /></label>
+        <label>Superficie mínima (m²)<input type="text" inputmode="numeric" id="prAmin" class="p-input" placeholder="Cualquiera" /></label>
+      </div>
+      <div class="pr-adv-lbl">Habitaciones</div>
+      <div class="pr-seg" data-seg="rooms"><button type="button" data-v="0" class="active">Todas</button><button type="button" data-v="1">1+</button><button type="button" data-v="2">2+</button><button type="button" data-v="3">3+</button><button type="button" data-v="4">4+</button></div>
+      <div class="pr-adv-lbl">Baños</div>
+      <div class="pr-seg" data-seg="baths"><button type="button" data-v="0" class="active">Todos</button><button type="button" data-v="1">1+</button><button type="button" data-v="2">2+</button><button type="button" data-v="3">3+</button></div>
+      <div class="pr-adv-lbl">Que tenga</div>
+      <div class="filter-chips-row" id="prExtras"><button type="button" class="extra-chip" data-ex="Terraza">Terraza</button><button type="button" class="extra-chip" data-ex="Garaje">Garaje</button><button type="button" class="extra-chip" data-ex="Ascensor">Ascensor</button><button type="button" class="extra-chip" data-ex="Piscina">Piscina</button><button type="button" class="extra-chip" data-ex="Trastero">Trastero</button><button type="button" class="extra-chip" data-ex="Aire acondicionado">Aire acondicionado</button></div>
+      <div class="pr-adv-acts"><button type="button" class="btn-mini-pill" id="btnPrClear">Quitar filtros</button><button type="submit" class="btn-accent">Ver resultados</button></div>
     </form>
     <div class="pr-filters">
       <select id="prType" class="p-input" aria-label="Tipo de inmueble">
@@ -3804,7 +3831,9 @@
       const portalState = {
         op: "comprar",
         type: "all",
-        query: ""
+        query: "",
+        f: { pmin: null, pmax: null, amin: null, rooms: 0, baths: 0, extras: [] },
+        poly: null
       };
 
       SEED_LISTINGS.forEach((item) => { item.demo = true; });
@@ -3866,12 +3895,37 @@
         return item.op === "alquilar" ? `${formatted} €/mes` : `${formatted} €`;
       }
 
+      // Punto dentro de un polígono [[lat, lng], ...] (rayo horizontal)
+      function pointInPoly(lat, lng, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [yi, xi] = poly[i], [yj, xj] = poly[j];
+          if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      }
+      // ¿Encaja un anuncio con una búsqueda (operación, tipo, filtros y zona dibujada)?
+      function listingMatchesSearch(item, q) {
+        if (q.op && item.op !== q.op) return false;
+        if (q.type && q.type !== "all" && item.type !== q.type) return false;
+        const f = q.f || {};
+        const price = Number(item.price) || 0, area = Number(item.area) || 0;
+        if (f.pmin && price < f.pmin) return false;
+        if (f.pmax && price > f.pmax) return false;
+        if (f.amin && area < f.amin) return false;
+        if (f.rooms && (Number(item.rooms) || 0) < f.rooms) return false;
+        if (f.baths && (Number(item.baths) || 0) < f.baths) return false;
+        if (f.extras?.length && !f.extras.every((x) => (item.extras || []).includes(x))) return false;
+        if (q.poly?.length > 2 && !pointInPoly(item.lat, item.lng, q.poly)) return false;
+        return true;
+      }
+      const activeFilterCount = () => { const f = portalState.f; return [f.pmin, f.pmax, f.amin, f.rooms, f.baths].filter(Boolean).length + (f.extras?.length || 0); };
       function getFilteredListings() {
         const b = mainMap.getBounds();
         return getAllListings().filter((item) => {
-          if (portalState.op && item.op !== portalState.op) return false;
-          if (portalState.type && portalState.type !== "all" && item.type !== portalState.type) return false;
-          if (b && state.searchExpanded) {
+          if (!listingMatchesSearch(item, portalState)) return false;
+          // Con una zona dibujada manda la zona; si no, lo que se ve en el mapa
+          if (!portalState.poly && b && state.searchExpanded) {
             return b.pad(0.35).contains([item.lat, item.lng]);
           }
           return true;
@@ -3885,9 +3939,12 @@
         document.querySelectorAll("[data-pr-op]").forEach((b) => b.classList.toggle("active", b.dataset.prOp === portalState.op));
         const opTxt = portalState.op === "alquilar" ? "en alquiler" : "en venta";
         const typeTxt = portalState.type && portalState.type !== "all" ? ` · ${portalState.type}` : "";
-        count.innerHTML = `${items.length} ${items.length === 1 ? "anuncio" : "anuncios"} ${opTxt}${esc(typeTxt)}<small>En la zona visible del mapa${portalState.query ? ` · búsqueda: ${esc(portalState.query)}` : ""}</small>`;
+        const nf = activeFilterCount();
+        const fb = document.getElementById("prFiltersN");
+        if (fb) { fb.hidden = !nf; fb.textContent = String(nf); }
+        count.innerHTML = `${items.length} ${items.length === 1 ? "anuncio" : "anuncios"} ${opTxt}${esc(typeTxt)}<small>${portalState.poly ? "Dentro de la zona que has dibujado" : "En la zona visible del mapa"}${nf ? ` · ${nf} ${nf === 1 ? "filtro" : "filtros"}` : ""}${portalState.query ? ` · búsqueda: ${esc(portalState.query)}` : ""}</small>`;
         if (!items.length) {
-          list.innerHTML = `<div class="pr-empty">Sin resultados en esta zona. Aleja el mapa, cambia entre comprar y alquilar o elige otro tipo de inmueble.</div>`;
+          list.innerHTML = `<div class="pr-empty">Sin resultados${portalState.poly ? " dentro de tu zona" : " en esta zona"}. ${nf ? "Prueba a quitar algún filtro, " : ""}${portalState.poly ? "dibuja una zona más amplia" : "aleja el mapa"} o cambia entre comprar y alquilar.</div>`;
           return;
         }
         const sort = document.getElementById("prSort")?.value || "recent";
@@ -4144,9 +4201,8 @@
           }
         });
 
-        document.getElementById("btnContactAdvertiser")?.addEventListener("click", () => {
-          showToast("Solicitud enviada al anunciante · Te responderán pronto");
-        });
+        // Contactar, hipoteca y mensajes los añade portal.js
+        document.dispatchEvent(new CustomEvent("vv:listing", { detail: { item, box, isOwner } }));
 
         document.getElementById("btnInspectInData")?.addEventListener("click", () => {
           closeListingDetail(item.id);
@@ -8452,6 +8508,8 @@
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
         catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry,
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
+        portalState, listingMatchesSearch, pointInPoly, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
+        showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
         txt: (id) => document.getElementById(id)?.textContent?.trim() || "—"
       };
       document.dispatchEvent(new CustomEvent("vv:ready"));
@@ -8462,5 +8520,6 @@
   <script src="./pro.js"></script>
   <script src="./popups.js"></script>
   <script src="./app.js"></script>
+  <script src="./portal.js"></script>
 </body>
 </html>

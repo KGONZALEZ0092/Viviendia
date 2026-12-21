@@ -461,3 +461,116 @@ create trigger agency_members_backfill after insert on public.agency_members
 update public.crm_properties t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
 update public.crm_buyers     t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
 update public.crm_events     t set agency_id = m.agency_id from public.agency_members m where t.owner_id = m.user_id and t.agency_id is null;
+
+-- =====================================================================
+-- 14. Portal: búsquedas guardadas y mensajes entre comprador y anunciante
+-- =====================================================================
+create table if not exists public.saved_searches (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  name          text not null check (char_length(name) between 1 and 80),
+  op            text not null default 'comprar' check (op in ('comprar', 'alquilar')),
+  type          text not null default 'all' check (char_length(type) <= 40),
+  filters       jsonb not null default '{}'::jsonb check (pg_column_size(filters) < 4000),
+  polygon       jsonb check (polygon is null or (jsonb_typeof(polygon) = 'array' and jsonb_array_length(polygon) <= 200)),
+  bbox          jsonb check (bbox is null or (jsonb_typeof(bbox) = 'array' and jsonb_array_length(bbox) = 4)),
+  alert_email   boolean not null default false,
+  last_alert_at timestamptz,
+  seen_ids      jsonb not null default '[]'::jsonb check (jsonb_typeof(seen_ids) = 'array' and jsonb_array_length(seen_ids) <= 600),
+  unsub_token   uuid not null default gen_random_uuid()
+);
+create or replace function public.saved_searches_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    new.user_id := coalesce(auth.uid(), new.user_id);
+    if (select count(*) from saved_searches where user_id = new.user_id) >= 30 then
+      raise exception 'Has llegado al máximo de 30 búsquedas guardadas';
+    end if;
+  else
+    new.user_id := old.user_id; new.created_at := old.created_at; new.unsub_token := old.unsub_token;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists saved_searches_guard on public.saved_searches;
+create trigger saved_searches_guard before insert or update on public.saved_searches
+  for each row execute function public.saved_searches_guard();
+alter table public.saved_searches enable row level security;
+drop policy if exists "saved_searches: solo las mías" on public.saved_searches;
+create policy "saved_searches: solo las mías" on public.saved_searches
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.saved_searches to authenticated;
+
+-- Baja de los avisos de una búsqueda desde el enlace del email
+create or replace function public.unsubscribe_saved_search(p_token uuid)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  update saved_searches set alert_email = false where unsub_token = p_token;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+revoke all on function public.unsubscribe_saved_search(uuid) from public;
+grant execute on function public.unsubscribe_saved_search(uuid) to anon, authenticated;
+
+create table if not exists public.listing_messages (
+  id            uuid primary key default gen_random_uuid(),
+  listing_id    uuid not null references public.listings (id) on delete cascade,
+  buyer_id      uuid not null references auth.users (id) on delete cascade,
+  owner_id      uuid references auth.users (id) on delete cascade,
+  sender_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  body          text not null check (char_length(body) between 1 and 2000),
+  listing_title text not null default '' check (char_length(listing_title) <= 140),
+  buyer_name    text not null default '' check (char_length(buyer_name) <= 80),
+  created_at    timestamptz not null default now(),
+  read_at       timestamptz
+);
+create index if not exists listing_messages_owner on public.listing_messages (owner_id, created_at);
+create index if not exists listing_messages_buyer on public.listing_messages (buyer_id, created_at);
+create or replace function public.listing_messages_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_owner uuid; v_title text; v_status text;
+begin
+  if tg_op = 'INSERT' then
+    new.sender_id := auth.uid();
+    if new.sender_id is null then raise exception 'Inicia sesión primero'; end if;
+    select owner_id, title, status into v_owner, v_title, v_status from listings where id = new.listing_id;
+    if v_owner is null then raise exception 'El anuncio no existe'; end if;
+    new.owner_id := v_owner; new.listing_title := left(coalesce(v_title, ''), 140);
+    if new.buyer_id = v_owner then raise exception 'No puedes escribirte en tu propio anuncio'; end if;
+    if new.sender_id <> new.buyer_id and new.sender_id <> v_owner then raise exception 'No puedes escribir en esta conversación'; end if;
+    if new.sender_id = new.buyer_id and v_status <> 'published' then raise exception 'El anuncio ya no está publicado'; end if;
+    -- El nombre del interesado lo pone él en su primer mensaje; después se conserva
+    if new.sender_id <> new.buyer_id or coalesce(new.buyer_name, '') = '' then
+      new.buyer_name := coalesce((select buyer_name from listing_messages where listing_id = new.listing_id and buyer_id = new.buyer_id and buyer_name <> '' order by created_at limit 1), '');
+    end if;
+    new.read_at := null; new.created_at := now();
+    -- Freno al spam: 20 mensajes por hora y persona
+    if (select count(*) from listing_messages where sender_id = new.sender_id and created_at > now() - interval '1 hour') >= 20 then
+      raise exception 'Has enviado demasiados mensajes. Espera un poco.';
+    end if;
+  else
+    -- Solo se puede marcar como leído, y solo quien lo recibe
+    if auth.uid() is not null and auth.uid() = old.sender_id then new.read_at := old.read_at; end if;
+    new.id := old.id; new.listing_id := old.listing_id; new.buyer_id := old.buyer_id; new.owner_id := old.owner_id;
+    new.sender_id := old.sender_id; new.body := old.body; new.listing_title := old.listing_title; new.buyer_name := old.buyer_name; new.created_at := old.created_at;
+  end if;
+  return new;
+end $$;
+drop trigger if exists listing_messages_guard on public.listing_messages;
+create trigger listing_messages_guard before insert or update on public.listing_messages
+  for each row execute function public.listing_messages_guard();
+alter table public.listing_messages enable row level security;
+drop policy if exists "listing_messages: ver las mías" on public.listing_messages;
+create policy "listing_messages: ver las mías" on public.listing_messages
+  for select to authenticated using (auth.uid() in (buyer_id, owner_id));
+drop policy if exists "listing_messages: escribir" on public.listing_messages;
+create policy "listing_messages: escribir" on public.listing_messages
+  for insert to authenticated with check (sender_id = auth.uid() and auth.uid() in (buyer_id, owner_id));
+drop policy if exists "listing_messages: marcar leído" on public.listing_messages;
+create policy "listing_messages: marcar leído" on public.listing_messages
+  for update to authenticated using (auth.uid() in (buyer_id, owner_id)) with check (auth.uid() in (buyer_id, owner_id));
+grant select, insert, update on public.listing_messages to authenticated;

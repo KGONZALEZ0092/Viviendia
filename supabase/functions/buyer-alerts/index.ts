@@ -1,6 +1,7 @@
-// Viviendia · Avisos por email a compradores
-// Busca los anuncios publicados desde el último aviso de cada comprador que
-// ha aceptado recibirlos y le envía un email con los que encajan.
+// Viviendia · Avisos por email
+// 1) Compradores de los agentes que han aceptado recibir avisos (crm_buyers).
+// 2) Búsquedas guardadas en el portal con el aviso por email activado (saved_searches).
+// Busca los anuncios publicados desde el último aviso y envía un email con los que encajan.
 // Se ejecuta programada (ver AVISOS.md). Secretos (Supabase → Edge Functions → Secrets):
 //   RESEND_API_KEY   clave de Resend (https://resend.com)
 //   ALERT_FROM       remitente verificado, p. ej. "Viviendia <avisos@tudominio.es>"
@@ -19,8 +20,39 @@ type Buyer = {
 };
 type Listing = {
   id: string; created_at: string; op: string; type: string; title: string; city: string; province: string;
-  display_address: string; price: number; area: number; rooms: number; photos: string[] | null;
+  display_address: string; price: number; area: number; rooms: number; baths: number; extras: string[] | null;
+  lat: number; lng: number; photos: string[] | null; owner_id: string;
 };
+type Saved = {
+  id: string; user_id: string; name: string; op: string; type: string; created_at: string;
+  filters: { pmin?: number; pmax?: number; amin?: number; rooms?: number; baths?: number; extras?: string[] } | null;
+  polygon: [number, number][] | null; bbox: [number, number, number, number] | null; last_alert_at: string | null; unsub_token: string;
+};
+
+function pointInPoly(lat: number, lng: number, poly: [number, number][]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// Misma lógica que listingMatchesSearch() en index.html
+function matchesSaved(s: Saved, l: Listing): boolean {
+  if (l.op !== s.op) return false;
+  if (s.type && s.type !== "all" && l.type !== s.type) return false;
+  const f = s.filters || {};
+  const price = Number(l.price) || 0, area = Number(l.area) || 0;
+  if (f.pmin && price < f.pmin) return false;
+  if (f.pmax && price > f.pmax) return false;
+  if (f.amin && area < f.amin) return false;
+  if (f.rooms && (Number(l.rooms) || 0) < f.rooms) return false;
+  if (f.baths && (Number(l.baths) || 0) < f.baths) return false;
+  if (f.extras?.length && !f.extras.every((x) => (l.extras || []).includes(x))) return false;
+  if (s.polygon && s.polygon.length > 2) return pointInPoly(l.lat, l.lng, s.polygon);
+  if (s.bbox) { const [so, w, n, e] = s.bbox; return l.lat >= so && l.lat <= n && l.lng >= w && l.lng <= e; }
+  return true;
+}
 
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -40,7 +72,7 @@ function matches(b: Buyer, l: Listing): boolean {
   return true;
 }
 
-function emailHtml(b: Buyer, list: Listing[], agent: Record<string, string> | null, site: string, unsub: string) {
+function emailHtml(b: Pick<Buyer, "name">, list: Listing[], agent: Record<string, string> | null, site: string, unsub: string, searchName = "") {
   const color = agent?.color && /^#[0-9a-f]{6}$/i.test(agent.color) ? agent.color : "#15803d";
   const who = agent?.agency || agent?.name || "Viviendia";
   const items = list.map((l) => {
@@ -58,14 +90,14 @@ function emailHtml(b: Buyer, list: Listing[], agent: Record<string, string> | nu
   <table width="100%" style="max-width:600px;background:#fff;border-radius:12px;" cellpadding="0" cellspacing="0">
     <tr><td style="padding:18px 22px;border-bottom:3px solid ${color};font-size:18px;font-weight:800;color:${color};">${esc(who)}</td></tr>
     <tr><td style="padding:18px 22px;color:#0f172a;font-size:15px;">
-      Hola ${esc(String(b.name || "").split(" ")[0])},<br><br>
-      Han entrado ${list.length === 1 ? "un inmueble nuevo que encaja" : `${list.length} inmuebles nuevos que encajan`} con lo que buscas:
+      Hola${b.name ? ` ${esc(String(b.name).split(" ")[0])}` : ""},<br><br>
+      Han entrado ${list.length === 1 ? "un inmueble nuevo que encaja" : `${list.length} inmuebles nuevos que encajan`} con ${searchName ? `tu búsqueda «${esc(searchName)}»` : "lo que buscas"}:
       <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;">${items}</table>
-      <p style="margin-top:16px;">Si alguno te interesa, responde a este email${agent?.phone ? ` o llama al ${esc(agent.phone)}` : ""} y organizamos una visita.</p>
+      <p style="margin-top:16px;">${searchName ? "Abre el anuncio y pulsa «💬 Contactar» para escribir al anunciante." : `Si alguno te interesa, responde a este email${agent?.phone ? ` o llama al ${esc(agent.phone)}` : ""} y organizamos una visita.`}</p>
       ${agent ? `<p style="margin:0;">${esc(agent.name)}${agent.agency && agent.name ? `<br>${esc(agent.agency)}` : ""}</p>` : ""}
     </td></tr>
     <tr><td style="padding:12px 22px;color:#94a3b8;font-size:11px;">
-      Recibes este email porque pediste a ${esc(who)} que te avisara de inmuebles que encajen con tu búsqueda.
+      ${searchName ? "Recibes este email porque guardaste esta búsqueda en Viviendia con el aviso por email activado." : `Recibes este email porque pediste a ${esc(who)} que te avisara de inmuebles que encajen con tu búsqueda.`}
       <a href="${esc(unsub)}" style="color:#64748b;">Darme de baja</a> · <a href="${esc(site)}privacidad.html" style="color:#64748b;">Privacidad</a>
     </td></tr>
   </table></td></tr></table></body></html>`;
@@ -84,24 +116,26 @@ Deno.serve(async (req) => {
     .select("id, owner_id, name, email, op, type, zones, max_price, min_area, min_rooms, alert_consent_at, last_alert_at, unsub_token")
     .eq("alert_email", true).neq("email", "");
   if (be) return new Response(`Error leyendo compradores: ${be.message}`, { status: 500 });
-  if (!buyers?.length) return Response.json({ buyers: 0, sent: 0 });
+  // Las búsquedas guardadas son opcionales: si la tabla aún no existe, se siguen enviando los avisos de compradores
+  const { data: searches } = await sb.from("saved_searches")
+    .select("id, user_id, name, op, type, created_at, filters, polygon, bbox, last_alert_at, unsub_token").eq("alert_email", true);
+  if (!buyers?.length && !searches?.length) return Response.json({ buyers: 0, searches: 0, sent: 0 });
 
-  const since = buyers.reduce((m, b) => {
-    const t = b.last_alert_at || b.alert_consent_at || new Date(Date.now() - 86400000).toISOString();
-    return t < m ? t : m;
-  }, new Date().toISOString());
+  const day = new Date(Date.now() - 86400000).toISOString();
+  const since = [...(buyers || []).map((b) => b.last_alert_at || b.alert_consent_at || day), ...(searches || []).map((s) => s.last_alert_at || s.created_at || day)]
+    .reduce((m, t) => (t < m ? t : m), new Date().toISOString());
   const { data: listings, error: le } = await sb.from("listings")
-    .select("id, created_at, op, type, title, city, province, display_address, price, area, rooms, photos")
+    .select("id, created_at, op, type, title, city, province, display_address, price, area, rooms, baths, extras, lat, lng, photos, owner_id")
     .eq("status", "published").gt("created_at", since).order("created_at", { ascending: false }).limit(1000);
   if (le) return new Response(`Error leyendo anuncios: ${le.message}`, { status: 500 });
 
-  const owners = [...new Set(buyers.map((b) => b.owner_id))];
+  const owners = [...new Set((buyers || []).map((b) => b.owner_id))];
   const { data: profiles } = await sb.from("agent_profiles").select("user_id, name, agency, phone, email, color").in("user_id", owners);
   const profileOf = (id: string) => (profiles || []).find((p) => p.user_id === id) || null;
 
   const now = new Date().toISOString();
   const result: Array<Record<string, unknown>> = [];
-  for (const b of buyers as Buyer[]) {
+  for (const b of (buyers || []) as Buyer[]) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) continue;
     const from = b.last_alert_at || b.alert_consent_at || new Date(Date.now() - 86400000).toISOString();
     const list = ((listings || []) as Listing[]).filter((l) => l.created_at > from && matches(b, l)).slice(0, MAX_PER_EMAIL);
@@ -129,5 +163,30 @@ Deno.serve(async (req) => {
     });
     result.push({ buyer: b.id, sent: list.length });
   }
-  return Response.json({ buyers: buyers.length, listings: listings?.length || 0, result });
+
+  // Búsquedas guardadas del portal (email de la cuenta del usuario)
+  for (const s of (searches || []) as Saved[]) {
+    const from = s.last_alert_at || s.created_at;
+    const list = ((listings || []) as Listing[]).filter((l) => l.created_at > from && l.owner_id !== s.user_id && matchesSaved(s, l)).slice(0, MAX_PER_EMAIL);
+    if (!list.length) continue;
+    const { data: u } = await sb.auth.admin.getUserById(s.user_id);
+    const email = u?.user?.email || "";
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) continue;
+    const unsub = `${site}baja.html?s=${encodeURIComponent(s.unsub_token)}`;
+    const subject = list.length === 1 ? `Nuevo en «${s.name}»: ${list[0].title}` : `${list.length} anuncios nuevos en «${s.name}»`;
+    if (dry) { result.push({ search: s.id, would_send: list.length }); continue; }
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: env("ALERT_FROM"), to: [email], subject,
+        html: emailHtml({ name: String(u?.user?.user_metadata?.name || "") }, list, null, site, unsub, s.name),
+        headers: { "List-Unsubscribe": `<${unsub}>` }
+      })
+    });
+    if (!res.ok) { result.push({ search: s.id, error: `${res.status} ${await res.text()}`.slice(0, 300) }); continue; }
+    await sb.from("saved_searches").update({ last_alert_at: now }).eq("id", s.id);
+    result.push({ search: s.id, sent: list.length });
+  }
+  return Response.json({ buyers: buyers?.length || 0, searches: searches?.length || 0, listings: listings?.length || 0, result });
 });

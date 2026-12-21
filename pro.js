@@ -848,7 +848,7 @@
       recalc();
     }
 
-    window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA } };
+    window.VVPro = { openReport, openCalculators, _internals: { calcGastos, calcHipoteca, calcRentabilidad, comparables, valuation, buildReportHtml, CCAA }, _ui: { openModal, closeModal, head } };
     const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
       comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, startTrial, trialAvailable, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
