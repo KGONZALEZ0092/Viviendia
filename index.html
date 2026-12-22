@@ -1506,6 +1506,14 @@
       color: var(--tx-purple-l);
     }
 
+    .service-metric-count.is-btn { cursor: pointer; font-family: inherit; line-height: 1.4; }
+    .service-metric-count.is-btn:hover, .service-metric-count.is-btn[aria-expanded="true"] { background: rgba(var(--green-rgb), 0.28); }
+    .service-metric-card.open { grid-column: 1 / -1; }
+    .service-metric-list { list-style: none; margin: 6px 0 0; padding: 6px 0 0; border-top: 1px dashed rgba(148,163,184,.35); max-height: 220px; overflow-y: auto; font-size: 0.72rem; }
+    .service-metric-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    .service-metric-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .service-metric-list li b { white-space: nowrap; font-weight: 600; opacity: .85; }
+    .service-metric-list li.more { opacity: .7; font-style: italic; }
     .service-metric-count {
       font-size: 0.68rem;
       font-weight: 800;
@@ -2999,7 +3007,7 @@
         <div class="data-extra-block">
           <div class="data-extra-heading">
             <span>Distancias clave y conectividad</span>
-            <span class="mini-pill-tag" id="pubDistBadge">WGS84</span>
+            <span class="mini-pill-tag" id="pubDistBadge" title="Distancias en línea recta desde el punto">En línea recta</span>
           </div>
           <div class="key-distances-list" id="pubKeyDistances">
             <div class="key-distance-row">
@@ -5093,7 +5101,7 @@
       let walkQuerySeq = 0;
 
       const WALK_RADIUS = 600;
-      const WALK_CAP = 12;
+      const WALK_CAP = 25;
       const WALK_CARDS = [["🚌", "Transporte"], ["🎓", "Educación"], ["🏥", "Salud / Farmacia"], ["🛒", "Supermercados"], ["🍽️", "Restauración"], ["🌳", "Parques"]];
       async function searchArcgisCategory(categoryName, lat, lng, maxLocations, searchExtentMeters, signal) {
         const dLat = searchExtentMeters / 111320;
@@ -5143,12 +5151,12 @@
 
 
         const cardsData = [
-          { icon: "🚌", title: "Transporte", count: cnt("transport"), nearest: near1("transport", "Ninguna parada ni estación a menos de 10 km") },
-          { icon: "🎓", title: "Educación", count: cnt("education"), nearest: near1("education", "Ninguno a menos de 10 km") },
-          { icon: "🏥", title: "Salud / Farmacia", count: cnt("health"), nearest: near1("health", "Ninguno a menos de 10 km") },
-          { icon: "🛒", title: "Supermercados", count: cnt("shops"), nearest: near1("shops", "Ninguno a menos de 10 km") },
-          { icon: "🍽️", title: "Restauración", count: cnt("food"), nearest: near1("food", "Ninguno a menos de 10 km") },
-          { icon: "🌳", title: "Parques", count: cnt("parks"), nearest: near1("parks", "Ninguno a menos de 10 km") }
+          { k: "transport", icon: "🚌", title: "Transporte", count: cnt("transport"), nearest: near1("transport", "Ninguna parada ni estación a menos de 10 km") },
+          { k: "education", icon: "🎓", title: "Educación", count: cnt("education"), nearest: near1("education", "Ninguno a menos de 10 km") },
+          { k: "health", icon: "🏥", title: "Salud / Farmacia", count: cnt("health"), nearest: near1("health", "Ninguno a menos de 10 km") },
+          { k: "shops", icon: "🛒", title: "Supermercados", count: cnt("shops"), nearest: near1("shops", "Ninguno a menos de 10 km") },
+          { k: "food", icon: "🍽️", title: "Restauración", count: cnt("food"), nearest: near1("food", "Ninguno a menos de 10 km") },
+          { k: "parks", icon: "🌳", title: "Parques", count: cnt("parks"), nearest: near1("parks", "Ninguno a menos de 10 km") }
         ];
         const allFailed = failed.size === 6;
         if (walkBadge) walkBadge.textContent = allFailed ? "No disponible" : totalServices > 0 ? `${totalServices}${totalServices >= WALK_CAP ? "+" : ""} lugares` : "Radio 600 m";
@@ -5156,17 +5164,29 @@
         if (walkSummary) {
           walkSummary.textContent = allFailed
             ? "El servicio de lugares (ArcGIS) no responde ahora mismo: no se puede calcular el entorno."
-            : `Orientativo: lugares registrados en ArcGIS a menos de 600 m (máx. ${WALK_CAP} por categoría, «${WALK_CAP}+» indica que hay más). Si no hay ninguno, se indica el más cercano hasta 10 km. Distancias en línea recta.`;
+            : `Lugares registrados en ArcGIS a menos de 600 m, en línea recta. Pulsa el número para ver la lista completa («${WALK_CAP}+»: hay más). Si no hay ninguno, se indica el más cercano hasta 10 km.`;
         }
 
+        if (walkGrid && !walkGrid.dataset.bound) {
+          walkGrid.dataset.bound = "1";
+          walkGrid.addEventListener("click", (e) => {
+            const b = e.target.closest("[data-walk-k]");
+            const list = b && walkGrid.querySelector(`[data-walk-list="${b.dataset.walkK}"]`);
+            if (!list) return;
+            list.hidden = !list.hidden;
+            b.setAttribute("aria-expanded", String(!list.hidden));
+            b.closest(".service-metric-card")?.classList.toggle("open", !list.hidden);
+          });
+        }
         if (walkGrid) {
           walkGrid.innerHTML = cardsData.map((c) => `
             <div class="service-metric-card">
               <div class="service-metric-top">
                 <span>${c.icon} ${c.title}</span>
-                <span class="service-metric-count">${c.count}</span>
+                ${buckets[c.k]?.length > 1 ? `<button type="button" class="service-metric-count is-btn" data-walk-k="${c.k}" aria-expanded="false" title="Ver los ${buckets[c.k].length} lugares">${c.count} ▾</button>` : `<span class="service-metric-count">${c.count}</span>`}
               </div>
               <div class="service-metric-nearest" title="${esc(c.nearest)}">${esc(c.nearest)}</div>
+              ${buckets[c.k]?.length > 1 ? `<ol class="service-metric-list" data-walk-list="${c.k}" hidden>${buckets[c.k].map((x) => `<li><span>${esc(x.name)}</span><b>${esc(formatWalkDist(x.dist))}</b></li>`).join("")}${buckets[c.k].length >= WALK_CAP ? `<li class="more">Hay más: se muestran los ${WALK_CAP} más cercanos</li>` : ""}</ol>` : ""}
             </div>
           `).join("");
         }
@@ -5187,7 +5207,14 @@
           {
             label: `🛣️ ${nearestMainRoad ? nearestMainRoad.name : "Acceso a vía principal"}`,
             val: nearestMainRoad ? (nearestMainRoad.dist < 1000 ? `${Math.round(nearestMainRoad.dist)} m` : `${(nearestMainRoad.dist / 1000).toFixed(1).replace(".", ",")} km`) : "Sin enlace a menos de 5 km"
-          }
+          },
+          ...[["hospital", "🏥", "Hospital", "Ninguno a menos de 20 km"], ["pharmacy", "💊", "Farmacia", "Ninguna a menos de 5 km"], ["airport", "✈️", "Aeropuerto", "Ninguno a menos de 90 km"],
+            ["gas", "⛽", "Gasolinera", "Ninguna a menos de 10 km"], ["bank", "🏦", "Banco / cajero", "Ninguno a menos de 5 km"], ["police", "🚓", "Comisaría / policía", "Ninguna a menos de 15 km"]].map(([k, ic, def, none]) => {
+            const x = buckets.extra?.[k];
+            if (!x) return null;
+            const label = `${ic} ${x.name && !x.none && !x.failed ? `${def}: ${x.name}` : def}`;
+            return { label, val: x.failed ? "No disponible" : x.none ? none : x.dist >= 3000 ? `${(x.dist / 1000).toFixed(1).replace(".", ",")} km (~${Math.max(1, Math.round(((x.dist * 1.35) / 1000 / 40) * 60))} min en coche)` : formatWalkDist(x.dist) };
+          })
         ].filter(Boolean);
 
         state.walk = {
@@ -5286,7 +5313,13 @@
             foodList,
             parkList,
             townhallList,
-            highwayList
+            highwayList,
+            hospitalList,
+            pharmacyList,
+            airportList,
+            gasList,
+            bankList,
+            policeList
           ] = await Promise.all([
             // Categorías válidas del geocodificador de ArcGIS (una categoría no válida anula toda la consulta)
             q("Bus Station,Metro Station,Light Rail Station,Train Station", WALK_CAP, WALK_RADIUS),
@@ -5297,8 +5330,21 @@
             q("Restaurant,Coffee Shop,Bar or Pub", WALK_CAP, WALK_RADIUS),
             q("Park,Garden", WALK_CAP, WALK_RADIUS),
             q("City Hall", 3, 5000),
-            q("Highway Exit", 3, 5000)
+            q("Highway Exit", 3, 5000),
+            q("Hospital", 3, 20000),
+            q("Pharmacy", 2, 5000),
+            q("Airport", 5, 90000),
+            q("Gas Station", 2, 10000),
+            q("Bank,ATM", 2, 5000),
+            q("Police Station", 2, 15000)
           ]);
+          const first = (l, def) => (l === null ? { failed: true } : l?.[0] ? { dist: l[0].dist, name: l[0].name || def } : { none: true });
+          const realAirports = (airportList || []).filter((x) => !/heli|aeroclub|ultraligero|aer[oò]drom/i.test(x.name || ""));
+          buckets.extra = {
+            hospital: first(hospitalList, "Hospital"), pharmacy: first(pharmacyList, "Farmacia"),
+            airport: airportList === null ? { failed: true } : first(realAirports, "Aeropuerto"),
+            gas: first(gasList, "Gasolinera"), bank: first(bankList, "Banco / cajero"), police: first(policeList, "Comisaría")
+          };
           const ok = (l) => l || [];
           const pick = (l, def) => ok(l).map((x) => ({ dist: x.dist, name: x.name || def }));
           buckets.transport = pick(busList, "Parada de transporte");
