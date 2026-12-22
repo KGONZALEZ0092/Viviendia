@@ -703,6 +703,7 @@
         if (ccaaEl) ccaaEl.textContent = `${extra.ccaa}: ITP ${pctTxt(rc.itp ?? CCAA[extra.ccaa]?.itp)} · AJD ${pctTxt(rc.ajd ?? CCAA[extra.ccaa]?.ajd)} (tipos generales orientativos).`;
         const html = buildReportHtml(rc, extra);
         const y = frame.contentWindow?.scrollY || 0;
+        frame.onload = () => { try { window.VVIcons?.apply(frame.contentDocument); } catch (_) {} };
         frame.srcdoc = html;
         frame.onload = () => { try { frame.contentWindow.scrollTo(0, y); } catch (_) { /* nada */ } };
       };
@@ -785,6 +786,7 @@
       win.document.open();
       win.document.write(doc);
       win.document.close();
+      try { window.VVIcons?.apply(win.document); } catch (_) {}
     }
 
     function printFrame(frame) {
@@ -2838,7 +2840,8 @@
       "town house": "Casa o chalet", townhouse: "Casa o chalet", bungalow: "Casa o chalet", finca: "Casa o chalet", country_house: "Casa o chalet",
       commercial: "Local o nave", "commercial property": "Local o nave", plot: "Terreno", land: "Terreno" };
     const xmlEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
-    const photoUrl = (p) => (typeof p === "string" ? p : p?.url || "");
+    // Las fotos propias de la web (img/anuncios/...) se pasan a dirección completa para otros portales
+    const photoUrl = (p) => { const u = typeof p === "string" ? p : p?.url || ""; if (!u || /^(https?:|data:)/i.test(u)) return u; try { return new URL(u, location.href).href; } catch (_) { return u; } };
     const listingUrl = (it) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?anuncio=${encodeURIComponent(it.id)}`;
     const isDemo = (it) => String(it.id || "").startsWith("viv-");
 

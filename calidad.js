@@ -160,7 +160,7 @@
         // Fotos de los anuncios de tu cartera y de tus favoritos (las de Supabase Storage)
         const favs = JSON.parse(localStorage.getItem("viviendia_fav_ids_v1") || "[]");
         const items = (VV.getAllListings() || []).filter((it) => favs.includes(it.id) || (VV.user && it.ownerId === VV.user.id));
-        const photos = items.flatMap((it) => (it.photos || []).slice(0, 4)).map((p) => (typeof p === "string" ? p : p?.url)).filter((u) => /^https:\/\//.test(u || ""));
+        const photos = items.flatMap((it) => (it.photos || []).slice(0, 4)).map((p) => (typeof p === "string" ? p : p?.url)).filter((u) => /^(https:\/\/|img\/anuncios\/)/.test(u || ""));
         let j = 0;
         for (const u of photos.slice(0, 120)) { set(`Guardando fotos… ${++j}/${Math.min(photos.length, 120)}`); await cache.add(new Request(u, { mode: "no-cors" })).catch(() => {}); }
         localStorage.setItem(OFF_KEY, JSON.stringify({ at: new Date().toISOString(), files: OFFLINE_FILES.length, photos: j, listings: (VV.getAllListings() || []).length }));
@@ -224,7 +224,7 @@
   const fix = (img) => { if (img.dataset.fb) return; img.dataset.fb = "1"; img.classList.add("img-fb"); img.src = FB; };
   document.addEventListener("error", (e) => {
     const t = e.target;
-    if (t && t.tagName === "IMG" && !t.classList.contains("leaflet-tile") && !t.closest(".leaflet-pane")) fix(t);
+    if (t && t.tagName === "IMG" && t.getAttribute("src") && !t.classList.contains("leaflet-tile") && !t.closest(".leaflet-pane")) fix(t);
   }, true);
   // Anuncios sin fotos: la tarjeta lleva <img alt=""> sin src
   const empty = () => document.querySelectorAll('img[alt=""]:not([src])').forEach((img) => { if (img.closest(".pr-card, .lc-cell, .ad-carousel, .listing-card")) fix(img); });

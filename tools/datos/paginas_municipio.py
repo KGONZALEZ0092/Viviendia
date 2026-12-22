@@ -187,7 +187,7 @@ def page(m):
 <meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}"><meta property="og:url" content="{url}">
 <link rel="icon" href="../icons/icon-192.png"><link rel="stylesheet" href="zonas.css">
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script></head>
-<body><header><div class="in"><a class="brand" href="../index.html">🏠 Viviendia</a><a href="index.html">Todos los municipios</a></div></header>
+<body><header><div class="in"><a class="brand" href="../index.html"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;filter:drop-shadow(0 0 2px rgba(255,255,255,.5))"><path d="M3 11.2 12 4l9 7.2"/><path d="M5.5 9.6V20h4.8v-5.6h3.4V20h4.8V9.6"/></svg> Viviendia</a><a href="index.html">Todos los municipios</a></div></header>
 <main class="in"><h1>Vivienda en {e(name)}</h1><p class="lead">{e(prov)} · precio del metro cuadrado, alquiler, evolución y datos oficiales de la zona.</p>
 <div class="kpis">{''.join(kp)}</div>
 <p><a class="btn" href="{mapa_url}">Ver anuncios en {e(name)}</a><a class="btn o" href="{BASE}index.html#data={m['lat']:.6f},{m['lng']:.6f}">Datos catastrales en el mapa</a></p>
@@ -216,7 +216,7 @@ open(os.path.join(OUT, "index.html"), "w", encoding="utf-8").write(f"""<!DOCTYPE
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Precio de la vivienda por municipio en España · Viviendia</title><meta name="description" content="Precio del m², alquiler y datos de {len(info)} municipios de España con datos oficiales.">
 <link rel="canonical" href="{BASE}zonas/index.html"><link rel="stylesheet" href="zonas.css"></head>
-<body><header><div class="in"><a class="brand" href="../index.html">🏠 Viviendia</a></div></header>
+<body><header><div class="in"><a class="brand" href="../index.html"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;filter:drop-shadow(0 0 2px rgba(255,255,255,.5))"><path d="M3 11.2 12 4l9 7.2"/><path d="M5.5 9.6V20h4.8v-5.6h3.4V20h4.8V9.6"/></svg> Viviendia</a></div></header>
 <main class="in"><h1>Precio de la vivienda por municipio</h1><p class="lead">{len(info)} municipios con datos oficiales de precio y alquiler.</p>{idx}</main></body></html>
 """)
 urls = [f"{BASE}index.html", f"{BASE}precios.html", f"{BASE}zonas/index.html"] + [f"{BASE}zonas/{m['slug']}.html" for m in info.values()]

@@ -1919,6 +1919,7 @@
       position: relative;
       width: 100%;
       height: 220px;
+      flex-shrink: 0;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid rgba(var(--green-rgb), 0.28);
@@ -3113,7 +3114,7 @@
       const APP_VERSION = "v1.2";
       const DEFAULT_GPS = { lat: 41.4938, lng: 2.2945, city: "Alella", prov: "Barcelona" };
       const DEFAULT_ADDR_TEXT = "Avinguda Gaietana, 50, Alella";
-      const FALLBACK_PHOTO = "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=700&q=80";
+      const FALLBACK_PHOTO = "img/anuncios/salon-1.jpg";
 
       // En pantallas táctiles no hay "pasar el ratón": se toca el mapa y sale una tarjeta
       const CAN_HOVER = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -3154,7 +3155,7 @@
       // Solo URLs de imagen seguras (https o imágenes en data:)
       const safeImgUrl = (url) => {
         const u = String(url || "");
-        return /^https:\/\//i.test(u) || /^data:image\/(jpeg|png|webp|gif);base64,/i.test(u) ? u : FALLBACK_PHOTO;
+        return /^https:\/\//i.test(u) || /^img\/anuncios\/[a-z0-9-]+\.(jpe?g|webp|png)$/i.test(u) || /^data:image\/(jpeg|png|webp|gif);base64,/i.test(u) ? u : FALLBACK_PHOTO;
       };
 
       // =====================================================================
@@ -3588,15 +3589,6 @@
       // =====================================================================
       // 2. INMUEBLES EN LA ZONA, FORMULARIO UNIFICADO CON FOTOS Y PRIVACIDAD
       // =====================================================================
-      const PHOTO_BANK = [
-        "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=80",
-        "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=900&q=80",
-        "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=900&q=80",
-        "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=900&q=80",
-        "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=900&q=80",
-        "https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=900&q=80"
-      ];
-
       const SEED_LISTINGS = [
         {
           id: "viv-alella-1",
@@ -4263,7 +4255,7 @@
               <div style="font-size:1.35rem;font-weight:900;color:var(--tx-green);">${formatPrice(item)}</div>
               <div style="font-size:0.72rem;color:var(--tx-3);">${esc(item.area)} m² · ${esc(item.rooms)} hab. · ${esc(item.baths)} baños · ${eurM2} €/m²</div>
             </div>
-            <button type="button" class="btn-mini-pill" id="btnDetailFav" style="border-color:${isFav ? "#4ade80" : "rgba(var(--slate-rgb), 0.3)"};color:${isFav ? "#4ade80" : "#e2e8f0"};">
+            <button type="button" class="btn-mini-pill" id="btnDetailFav" style="border-color:${isFav ? "var(--accent-light)" : "rgba(var(--slate-rgb), 0.3)"};color:${isFav ? "var(--accent-light)" : "var(--tx-2)"};">
               ${isFav ? "♥ En favoritos" : "♡ Guardar favorito"}
             </button>
           </div>
@@ -4301,7 +4293,8 @@
           toggleFavorite(item.id);
           const nowFav = favoriteIds.has(item.id);
           e.currentTarget.textContent = nowFav ? "♥ En favoritos" : "♡ Guardar favorito";
-          e.currentTarget.style.color = nowFav ? "#4ade80" : "#e2e8f0";
+          e.currentTarget.style.color = nowFav ? "var(--accent-light)" : "var(--tx-2)";
+          e.currentTarget.style.borderColor = nowFav ? "var(--accent-light)" : "rgba(var(--slate-rgb), 0.3)";
         });
 
         document.getElementById("btnExportOwnListing")?.addEventListener("click", () => window.VVPro?.openExport?.({ ids: [item.id] }));
@@ -9095,6 +9088,7 @@
       document.dispatchEvent(new CustomEvent("vv:ready"));
     })();
   </script>
+  <script src="./icons.js"></script>
   <script src="./chart.js"></script>
   <script src="./vendor/qrcode.js"></script>
   <script src="./hipoteca.js"></script>

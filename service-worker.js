@@ -1,6 +1,6 @@
 // Viviendia: funciona como app instalada y abre aunque no haya conexión (con los últimos datos guardados).
-const CACHE = "viviendia-v8";
-const SHELL = ["./", "./index.html", "./pro.js", "./pro.css", "./chart.js", "./popups.js", "./hipoteca.js", "./portal.js", "./inmueble.js", "./mercado.js", "./comparar.js", "./afinidad.js", "./calidad.js", "./config.js", "./vendor/qrcode.js",
+const CACHE = "viviendia-v9";
+const SHELL = ["./", "./index.html", "./pro.js", "./pro.css", "./chart.js", "./popups.js", "./hipoteca.js", "./portal.js", "./inmueble.js", "./mercado.js", "./comparar.js", "./afinidad.js", "./calidad.js", "./icons.js", "./config.js", "./vendor/qrcode.js",
   "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./offline.html"];
 
 self.addEventListener("install", (e) => {
