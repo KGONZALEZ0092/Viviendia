@@ -35,9 +35,12 @@ for tid in ids:
     if not os.path.exists(path):
         open(path, "wb").write(get(f"https://www.ine.es/jaxiT3/files/t/es/csv_bdsc/{tid}.csv"))
     rows = csv.reader(io.StringIO(open(path, encoding="utf-8-sig").read()), delimiter=";")
-    next(rows)
+    header = next(rows, [])
+    if len(header) != 6 or "Secciones" not in header[2]: continue  # otra tabla del INE en la misma carpeta
     best = {}
-    for mun, dis, sec, ind, per, val in rows:
+    for row in rows:
+        if len(row) != 6: continue
+        mun, dis, sec, ind, per, val = row
         if not sec.strip() or ind not in ("Renta neta media por hogar", "Renta neta media por persona"): continue
         code = sec.split(" ")[0]
         v = num(val)

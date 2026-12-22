@@ -501,3 +501,16 @@ body.drawing-zone .portal-results { pointer-events: none; opacity: 0.55; }
 .fit-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .fit-legend button { border: 0; background: none; color: #cbd5e1; cursor: pointer; font-size: .9rem; }
 @media (min-width: 1024px) { .fit-legend { left: calc(50% + 230px); } }
+
+/* Calidad: insignia, verificación, moderación, sin conexión, confianza de la valoración */
+.vf-badge { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: .78rem; font-weight: 800; color: #15803d; background: rgba(22,163,74,.1); border: 1px solid rgba(22,163,74,.4); border-radius: 999px; padding: 4px 10px; }
+.vf-badge small { font-weight: 600; opacity: .75; }
+body.theme-dark .vf-badge, body:not(.theme-light) .vf-badge { color: #4ade80; }
+.vf-state { padding: 8px 10px; border-radius: 10px; background: rgba(148,163,184,.12); font-weight: 700; font-size: .85rem; }
+.vf-state.ok { background: rgba(22,163,74,.12); color: var(--tx-green, #15803d); }
+.vf-state.bad { background: rgba(220,38,38,.1); color: #dc2626; }
+.md-h { margin: 12px 0 6px; font-size: .9rem; }
+.md-flag { display: inline-block; font-size: .7rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(245,158,11,.15); color: #b45309; }
+.off-bar { position: fixed; left: 50%; transform: translateX(-50%); top: 64px; z-index: 4200; max-width: calc(100vw - 24px); background: #111827; color: #fff; font-size: .8rem; font-weight: 700; padding: 8px 14px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; }
+.conf-alta { color: #15803d; } .conf-media { color: #b45309; } .conf-baja { color: #dc2626; }
+.set-row[hidden] { display: none !important; }

@@ -851,3 +851,147 @@ alter table public.listings drop constraint if exists listings_tour_url_check;
 alter table public.listings add constraint listings_tour_url_check check (
   tour_url is null or (char_length(tour_url) <= 300 and tour_url ~* '^https://([a-z0-9-]+\.)?(youtube\.com|youtu\.be|vimeo\.com|matterport\.com|kuula\.co|momento360\.com)/')
 );
+
+-- =====================================================================
+-- 18. FEED XML DEL AGENTE (publicación automática en otros portales)
+-- Cada agente tiene un enlace secreto; la función «feed» devuelve sus anuncios publicados en XML Kyero v3
+-- y los portales lo leen solos cada día.
+-- =====================================================================
+create table if not exists public.agent_feeds (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  token uuid not null default gen_random_uuid() unique,
+  enabled boolean not null default true,
+  created_at timestamptz not null default now()
+);
+alter table public.agent_feeds enable row level security;
+drop policy if exists "agent_feeds propio" on public.agent_feeds;
+create policy "agent_feeds propio" on public.agent_feeds for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.agent_feeds from anon;
+grant select, insert, update, delete on public.agent_feeds to authenticated;
+
+create or replace function public.feed_listings(p_token uuid)
+returns setof public.listings language sql stable security definer set search_path = public as $$
+  select l.* from listings l
+  join agent_feeds f on f.user_id = l.owner_id and f.token = p_token and f.enabled
+  where l.status = 'published'
+  order by l.created_at desc
+  limit 1000;
+$$;
+revoke all on function public.feed_listings(uuid) from public;
+grant execute on function public.feed_listings(uuid) to anon, authenticated;
+
+-- =====================================================================
+-- 19. MODERACIÓN DE ANUNCIOS Y VERIFICACIÓN DE ANUNCIANTES
+-- • Al publicar: se rechazan precios por m² imposibles, el mismo anuncio publicado dos veces
+--   por el mismo usuario y más de 20 anuncios en 24 h. Los dudosos quedan marcados para revisión.
+-- • Verificación: el anunciante pide la insignia (agente con nº de colegiado/API o propietario);
+--   la revisa una cuenta de vv_admins. La insignia se ve en sus anuncios.
+-- =====================================================================
+alter table public.listings add column if not exists flags text[] not null default '{}';
+
+create or replace function public.listings_moderate()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare pm2 numeric; n24 int; dup int;
+begin
+  if new.area > 0 then
+    pm2 := new.price / new.area;
+    if new.op = 'comprar' and new.type <> 'Terreno' and (pm2 < 100 or pm2 > 40000) then
+      raise exception 'Precio por m² fuera de lo razonable (% €/m²). Revisa el precio y la superficie.', round(pm2) using errcode = 'check_violation';
+    end if;
+    if new.op = 'alquilar' and (pm2 < 1 or pm2 > 200) then
+      raise exception 'Alquiler por m² fuera de lo razonable (% €/m²/mes). Revisa el precio y la superficie.', round(pm2, 1) using errcode = 'check_violation';
+    end if;
+  end if;
+  if tg_op = 'INSERT' then
+    select count(*) into n24 from listings where owner_id = new.owner_id and created_at > now() - interval '24 hours';
+    if n24 >= 20 then raise exception 'Has publicado demasiados anuncios hoy. Vuelve a intentarlo mañana.' using errcode = 'check_violation'; end if;
+    select count(*) into dup from listings
+      where owner_id = new.owner_id and op = new.op and status = 'published'
+        and abs(lat - new.lat) < 0.0015 and abs(lng - new.lng) < 0.0015
+        and abs(area - new.area) <= greatest(2, new.area * 0.03);
+    if dup > 0 then raise exception 'Ya tienes publicado este mismo inmueble. Edita el anuncio existente en lugar de duplicarlo.' using errcode = 'unique_violation'; end if;
+    -- Marcas para revisión (no bloquean)
+    new.flags := '{}';
+    if exists (select 1 from listings where owner_id <> new.owner_id and op = new.op and status = 'published'
+                 and abs(lat - new.lat) < 0.0008 and abs(lng - new.lng) < 0.0008 and abs(area - new.area) <= 2) then
+      new.flags := array_append(new.flags, 'posible_duplicado');
+    end if;
+    if new.photos is not null and cardinality(new.photos) > 0 and exists (
+         select 1 from listings l where l.owner_id <> new.owner_id and l.photos && new.photos) then
+      new.flags := array_append(new.flags, 'fotos_repetidas');
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists listings_moderate on public.listings;
+create trigger listings_moderate before insert or update of price, area, op, type on public.listings
+  for each row execute function public.listings_moderate();
+
+create table if not exists public.verifications (
+  user_id uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  kind text not null check (kind in ('agente', 'propietario')),
+  license text not null default '' check (char_length(license) <= 60),
+  agency text not null default '' check (char_length(agency) <= 120),
+  note text not null default '' check (char_length(note) <= 500),
+  status text not null default 'pendiente' check (status in ('pendiente', 'verificado', 'rechazado')),
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.verifications enable row level security;
+drop policy if exists "verifications ver" on public.verifications;
+create policy "verifications ver" on public.verifications for select to authenticated
+  using (user_id = auth.uid() or exists (select 1 from vv_admins a where a.user_id = auth.uid()));
+drop policy if exists "verifications pedir" on public.verifications;
+create policy "verifications pedir" on public.verifications for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "verifications editar" on public.verifications;
+create policy "verifications editar" on public.verifications for update to authenticated
+  using (user_id = auth.uid() or exists (select 1 from vv_admins a where a.user_id = auth.uid()));
+revoke all on public.verifications from anon;
+grant select, insert, update on public.verifications to authenticated;
+
+-- El solicitante no puede verificarse a sí mismo: al pedir o editar vuelve a «pendiente»
+create or replace function public.verifications_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from vv_admins a where a.user_id = auth.uid()) and new.user_id <> auth.uid() then
+    if new.status <> old.status then new.reviewed_at := now(); end if;
+    return new;
+  end if;
+  new.user_id := auth.uid();
+  new.status := 'pendiente';
+  new.reviewed_at := null;
+  return new;
+end $$;
+drop trigger if exists verifications_guard on public.verifications;
+create trigger verifications_guard before insert or update on public.verifications
+  for each row execute function public.verifications_guard();
+
+-- Insignias públicas: solo quién está verificado y de qué tipo (sin nº de colegiado ni notas)
+create or replace function public.verified_badges(p_users uuid[])
+returns table (user_id uuid, kind text) language sql stable security definer set search_path = public as $$
+  select v.user_id, v.kind from verifications v where v.status = 'verificado' and v.user_id = any (p_users);
+$$;
+revoke all on function public.verified_badges(uuid[]) from public;
+grant execute on function public.verified_badges(uuid[]) to anon, authenticated;
+
+-- Para revisores: anuncios marcados
+create or replace function public.flagged_listings()
+returns setof public.listings language sql stable security definer set search_path = public as $$
+  select * from listings where cardinality(flags) > 0 and exists (select 1 from vv_admins a where a.user_id = auth.uid())
+  order by created_at desc limit 200;
+$$;
+revoke all on function public.flagged_listings() from public;
+grant execute on function public.flagged_listings() to authenticated;
+
+-- Revisor: dar por bueno un anuncio marcado (quita las marcas) u ocultarlo
+create or replace function public.moderate_listing(p_listing uuid, p_action text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not is_vv_admin() then raise exception 'Solo el equipo de Viviendia puede moderar anuncios'; end if;
+  if p_action = 'ok' then update listings set flags = '{}' where id = p_listing;
+  elsif p_action = 'hide' then update listings set status = 'hidden', flags = array_append(flags, 'oculto_por_moderacion') where id = p_listing;
+  else raise exception 'Acción no válida'; end if;
+end $$;
+revoke all on function public.moderate_listing(uuid, text) from public;
+grant execute on function public.moderate_listing(uuid, text) to authenticated;

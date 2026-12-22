@@ -70,3 +70,20 @@ select id from auth.users where email = 'TU_EMAIL';
 ```
 
 Cuando la nota simple de un inmueble está revisada, su pasaporte y sus anuncios muestran el sello «✔ Documentación revisada».
+
+## Publicación automática en otros portales (feed XML)
+
+En **Oficina → Herramientas → Exportar**, cada agente crea su enlace fijo con sus anuncios publicados en formato **Kyero v3**. Los portales y programas que aceptan feeds lo leen solos cada día (altas, bajas y cambios de precio).
+
+1. Ejecuta `supabase/schema_pro.sql` (sección 18).
+2. Publica la función sin verificación de JWT, porque los portales no envían cabeceras:
+   `supabase functions deploy feed --no-verify-jwt`
+3. Opcional: `supabase secrets set SITE_URL=https://tu-dominio/` para que los enlaces de cada anuncio apunten a tu web.
+
+El enlace lleva un código secreto por agente; se puede pausar o cambiar desde la misma ventana.
+
+## Moderación y verificación de anunciantes
+
+La base de datos (sección 19) **rechaza** al publicar los precios por m² imposibles, el mismo inmueble publicado dos veces por la misma cuenta y más de 20 anuncios en 24 horas. **Marca para revisión** los anuncios del mismo inmueble publicados por otra cuenta y los que reutilizan fotos de otro anuncio.
+
+Los anunciantes piden la insignia «✓ verificado» en **Ajustes → Verificar mi cuenta** (agentes con su número de colegiado o registro, propietarios con la nota simple). Las cuentas de `vv_admins` ven en **Ajustes → Moderación** las solicitudes pendientes y los anuncios marcados, y pueden verificarlas, darlos por buenos u ocultarlos.

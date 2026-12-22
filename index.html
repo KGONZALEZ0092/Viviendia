@@ -3929,9 +3929,16 @@
           .order("created_at", { ascending: false })
           .limit(500);
         if (error) {
-          showToast("No se pudieron cargar los anuncios");
+          // Sin conexión: últimos anuncios guardados en este dispositivo
+          const cached = safeGet("viviendia_listings_cache_v1", null);
+          if (cached?.rows?.length) {
+            remoteListings = cached.rows.map(mapRemoteListing);
+            renderMapPropertyPins();
+            showToast(`Sin conexión: se muestran ${cached.rows.length} anuncios guardados`);
+          } else showToast("No se pudieron cargar los anuncios");
           return;
         }
+        try { localStorage.setItem("viviendia_listings_cache_v1", JSON.stringify({ at: Date.now(), rows: data || [] })); } catch (_) {}
         remoteListings = (data || []).map(mapRemoteListing);
         renderMapPropertyPins();
         setTimeout(checkFavoriteDrops, 1500);
@@ -4881,6 +4888,12 @@
             }
             adLat = state.lat;
             adLng = state.lng;
+          }
+
+          // Revisión antes de publicar (precio razonable, sin duplicados)
+          if (window.VVQuality && !(await window.VVQuality.precheck({ op, type, price, area, lat: adLat, lng: adLng }))) {
+            restoreBtn();
+            return;
           }
 
           // Si la dirección está oculta, se publica una posición desplazada (~50-80 m)
@@ -7956,7 +7969,7 @@
               if (!muni) html += `<div class="afeccion-row muted">El Ministerio solo publica el dato municipal para municipios de más de 25.000 habitantes y aquí no hay alquiler oficial para estimarlo: se usa la media de la provincia.</div>`;
             }
           }
-          state.market = zone ? { price: zone.price, label: zone.label, period: precios.periodo, lat, lng } : null;
+          state.market = zone ? { price: zone.price, label: zone.label, period: precios.periodo, lat, lng, kind: muni ? "o" : zone.est ? "e" : "p" } : null;
           if (zone) {
             const calcPm2 = document.getElementById("calcPrecioM2");
             if (calcPm2) calcPm2.value = Math.round(zone.price);
@@ -8970,5 +8983,6 @@
   <script src="./mercado.js"></script>
   <script src="./comparar.js"></script>
   <script src="./afinidad.js"></script>
+  <script src="./calidad.js"></script>
 </body>
 </html>

@@ -337,12 +337,13 @@
     const defaultCfg = () => ({
       sections: Object.fromEntries(SECTIONS.map(([k, , on]) => [k, on])),
       adjPct: Object.fromEntries(ADJ.map(([k, , p]) => [k, p])),
-      range: 5, entrada: 20, interes: 3, anos: 30, comunidad: 60, ibi: 400, seguro: 250,
+      range: null, entrada: 20, interes: 3, anos: 30, comunidad: 60, ibi: 400, seguro: 250,
       notaria: 900, registro: 550, gestoria: 400, tasacion: 400
     });
     let rcfg = (() => { const d = defaultCfg(), saved = LS.get(RCFG_KEY, {}); return { ...d, ...saved, sections: { ...d.sections, ...(saved.sections || {}) } }; })();
     rcfg.sections = { ...defaultCfg().sections, ...(rcfg.sections || {}) };
     rcfg.adjPct = { ...defaultCfg().adjPct, ...(rcfg.adjPct || {}) };
+    if (!rcfg.rangeV2) { if (rcfg.range === 5) rcfg.range = null; rcfg.rangeV2 = 1; }
     const saveCfg = () => LS.set(RCFG_KEY, rcfg);
     const rcKey = () => (state.rc ? String(state.rc).slice(0, 20) : `${(+state.lat).toFixed(5)},${(+state.lng).toFixed(5)}`);
     const getRc = () => ({ adj: {}, docs: {}, notes: "", client: "", kind: "venta", base: "zona", pm2: null, sup: null, nueva: false, hipoteca: true, alquiler: null, ...(LS.get(RRC_KEY, {})[rcKey()] || {}) });
@@ -359,6 +360,34 @@
         return { ccaa: ccaaOfProv(z?.prov), muni: z?.name || "" };
       } catch (_) { return { ccaa: "Cataluña", muni: "" }; }
     }
+    // Margen de confianza de la valoración: depende de la calidad del dato de partida
+    // (valor tasado oficial, estimación o media provincial), de cuántos comparables hay y de lo dispersos
+    // que están, y de los ajustes manuales. Validación: la estimación por alquiler se desvía ≈10 % (mediana).
+    function confidence(rc, comp, zonePm2, nAdj) {
+      const why = [];
+      let pct;
+      const kind = state.market?.kind;
+      const pm2s = comp.list.map((i) => i.pm2).sort((a, b) => a - b);
+      const q = (p) => pm2s[Math.min(pm2s.length - 1, Math.max(0, Math.round(p * (pm2s.length - 1))))];
+      const compSpread = pm2s.length >= 3 ? ((q(0.75) - q(0.25)) / (median(pm2s) || 1)) * 50 : null;
+      if (rc.base === "manual") { pct = 10; why.push("precio por m² introducido a mano"); }
+      else if (rc.base === "comparables" && pm2s.length >= 3) {
+        pct = Math.max(5, compSpread) + 12 / Math.sqrt(pm2s.length);
+        why.push(`${pm2s.length} comparables con una dispersión del ${Math.round(compSpread * 2)} % entre el cuartil bajo y el alto`);
+      } else {
+        pct = kind === "o" ? 8 : kind === "e" ? 12 : 18;
+        why.push(kind === "o" ? "valor tasado oficial del municipio" : kind === "e" ? "valor estimado del municipio (desviación típica ≈10 %)" : "media de la provincia, sin dato del municipio");
+        if (pm2s.length >= 3 && zonePm2) {
+          const gap = Math.abs(median(pm2s) - zonePm2) / zonePm2;
+          if (gap < 0.1) { pct -= 2; why.push(`${pm2s.length} anuncios cercanos lo confirman`); }
+          else if (gap > 0.25) { pct += 3; why.push(`los ${pm2s.length} anuncios cercanos se alejan un ${Math.round(gap * 100)} % del dato oficial`); }
+        }
+      }
+      if (nAdj) { pct += nAdj; why.push(`${nAdj} ${nAdj === 1 ? "ajuste manual" : "ajustes manuales"}`); }
+      pct = Math.round(Math.min(25, Math.max(4, pct)));
+      const level = pct <= 7 ? "alta" : pct <= 12 ? "media" : "baja";
+      return { pct, level, why };
+    }
     function valuation(rc) {
       const zonePm2 = state.market?.price && sameSpot(state.market) ? state.market.price : null;
       const comp = comparables(state.lat, state.lng, { excludeRc: state.rc });
@@ -368,10 +397,12 @@
       const adjTotal = adjs.reduce((a, [, p]) => a + p, 0);
       const pm2 = basePm2 ? basePm2 * (1 + adjTotal / 100) : null;
       const total = pm2 && sup ? Math.round((pm2 * sup) / 1000) * 1000 : null;
-      const r = Number(rcfg.range) || 5;
+      const conf = confidence(rc, comp, zonePm2, adjs.length);
+      const r = num(rcfg.range) ?? conf.pct;
       return {
-        zonePm2, comp, basePm2, sup, adjs, adjTotal, pm2, total,
+        zonePm2, comp, basePm2, sup, adjs, adjTotal, pm2, total, conf, rangePct: r, rangeAuto: num(rcfg.range) == null,
         min: total ? Math.round((total * (1 - r / 100)) / 1000) * 1000 : null,
+        confText: `Confianza ${num(rcfg.range) == null ? conf.level : "fijada por el agente"} (±${r} %)${num(rcfg.range) == null ? `: ${conf.why.join(", ")}` : ""}`,
         max: total ? Math.round((total * (1 + r / 100)) / 1000) * 1000 : null,
         baseLabel: rc.base === "manual" ? "Precio por m² introducido por el agente" : rc.base === "comparables" ? `Mediana de ${comp.list.length} comparables cercanos` : (state.market?.label ? `Precio de la zona · ${state.market.label}` : "Precio de la zona")
       };
@@ -472,7 +503,7 @@
       }
       if (S.valor) {
         parts.push(rSec("Precio recomendado", v.total ? `
-          <div class="price"><div><div class="big">${esc(eur(v.total))}</div><div class="rng">Horquilla: ${esc(eur(v.min))} – ${esc(eur(v.max))}</div></div>
+          <div class="price"><div><div class="big">${esc(eur(v.total))}</div><div class="rng">Horquilla: ${esc(eur(v.min))} – ${esc(eur(v.max))}</div><div class="rng" style="font-size:8pt;color:#6b7280;">${esc(v.confText)}</div></div>
           <div class="rng">${esc(eurM2(v.pm2))} × ${esc(fmtInt(Math.round(v.sup)))} m²</div></div>
           <div style="margin-top:7px;">${rRow("Base", `${eurM2(v.basePm2)} · ${v.baseLabel}`)}
           ${v.adjs.map(([l, p]) => rRow(l, `${p > 0 ? "+" : ""}${p} %`)).join("")}
@@ -606,7 +637,7 @@
                     </select></label>
                   <label class="pro-field">€/m² (manual)<input id="rbPm2" inputmode="decimal" value="${esc(rc.pm2 ?? "")}" placeholder="${esc(v0.zonePm2 ? Math.round(v0.zonePm2) : "")}" /></label>
                   <label class="pro-field">Superficie (m²)<input id="rbSup" inputmode="decimal" value="${esc(rc.sup ?? "")}" /></label>
-                  <label class="pro-field">Horquilla ±%<input id="rbRange" type="number" min="0" max="30" value="${esc(rcfg.range)}" /></label>
+                  <label class="pro-field">Horquilla ±% <small>(vacío = automática)</small><input id="rbRange" type="number" min="0" max="30" value="${esc(rcfg.range ?? "")}" placeholder="Auto: ±${esc(v0.conf.pct)} %" /></label>
                 </div>
                 <div class="pro-muted">Ajustes (marca los que aplican; el % es editable):</div>
                 <div>${adjChecks}</div>
@@ -666,7 +697,7 @@
         const v = valuation(rc);
         const res = $("#rbResult", box);
         if (res) res.innerHTML = v.total
-          ? `<div class="pro-muted">${esc(eurM2(v.basePm2))} ${v.adjTotal ? `${v.adjTotal > 0 ? "+" : ""}${v.adjTotal} %` : ""} → ${esc(eurM2(v.pm2))}</div><div class="pro-big">${esc(eur(v.total))}</div><div class="pro-muted">Horquilla ${esc(eur(v.min))} – ${esc(eur(v.max))}</div>`
+          ? `<div class="pro-muted">${esc(eurM2(v.basePm2))} ${v.adjTotal ? `${v.adjTotal > 0 ? "+" : ""}${v.adjTotal} %` : ""} → ${esc(eurM2(v.pm2))}</div><div class="pro-big">${esc(eur(v.total))}</div><div class="pro-muted">Horquilla ${esc(eur(v.min))} – ${esc(eur(v.max))}</div><div class="pro-muted conf-${esc(v.conf.level)}">${esc(v.confText)}</div>`
           : `<div class="pro-muted">Indica la superficie y un precio por m² para calcular el precio.</div>`;
         const ccaaEl = $("#rbCcaa", box);
         if (ccaaEl) ccaaEl.textContent = `${extra.ccaa}: ITP ${pctTxt(rc.itp ?? CCAA[extra.ccaa]?.itp)} · AJD ${pctTxt(rc.ajd ?? CCAA[extra.ccaa]?.ajd)} (tipos generales orientativos).`;
@@ -692,7 +723,7 @@
         else if (t.id === "rbBase") rc.base = t.value;
         else if (t.id === "rbPm2") { rc.pm2 = t.value; if (t.value) { rc.base = "manual"; $("#rbBase", box).value = "manual"; } }
         else if (t.id === "rbSup") rc.sup = t.value;
-        else if (t.id === "rbRange") rcfg.range = num(t.value) ?? 5;
+        else if (t.id === "rbRange") rcfg.range = num(t.value);
         else if (t.id === "rbNueva") rc.nueva = t.checked;
         else if (t.id === "rbHip") rc.hipoteca = t.checked;
         else if (t.id === "rbItp") rc.itp = num(t.value);
@@ -2185,8 +2216,45 @@
       rehab: { label: "🏚 Edificios a rehabilitar", f: { use: "1_residential", dwMin: 4, yearMax: 1965 } },
       sinviv: { label: "🏢 Edificios de un solo dueño", f: { use: "1_residential", dwMin: 2, unitsEqDw: true, yearMax: 1990 } },
       locales: { label: "🏪 Locales y naves", f: { use: "comercial_ind" } },
-      ruina: { label: "⚠️ En ruina o mal estado", f: { cond: "bad" } }
+      ruina: { label: "⚠️ En ruina o mal estado", f: { cond: "bad" } },
+      ite: { label: "📅 Les toca la ITE", mode: "ite", f: { use: "1_residential", dwMin: 2 } },
+      estancados: { label: "⏳ Anuncios estancados", mode: "estancados", f: {} }
     };
+    // ITE: edificios a los que les toca la inspección este año o el siguiente (primera o renovación cada 10 años)
+    let iteZone = null;
+    async function iteCandidates(list) {
+      const c = VV.map.getCenter();
+      const key = `${c.lat.toFixed(2)},${c.lng.toFixed(2)}`;
+      if (!iteZone || iteZone.key !== key) {
+        const z = await VV.zoneCodes(c.lat, c.lng).catch(() => null);
+        iteZone = { key, prov: z?.prov || "", muni: z?.muni || "" };
+      }
+      const now = new Date().getFullYear();
+      return list.map((b) => {
+        if (!b.year || !VV.iteStatus) return null;
+        const st = VV.iteStatus({ prov: iteZone.prov, muni: iteZone.muni, year: b.year, units: b.dwellings || 0, resid: true });
+        if (!st?.due) return null;
+        let when = st.due;
+        while (when < now) when += 10;
+        return when <= now + 1 ? { ...b, iteYear: when, iteFirst: when === st.due, iteRule: st.rule?.name || "ITE" } : null;
+      }).filter(Boolean);
+    }
+    // Anuncios de la zona visible que llevan mucho tiempo publicados o han bajado de precio
+    async function stagnantListings() {
+      const b = VV.map.getBounds();
+      const items = (VV.getAllListings() || []).filter((it) => b.contains([it.lat, it.lng]));
+      const out = [];
+      for (const it of items.slice(0, 80)) {
+        const h = await Promise.resolve(window.VVInmueble?.getHistory(it)).catch(() => null);
+        const created = h?.created_at || it.createdAt;
+        const days = created ? Math.floor((Date.now() - new Date(created)) / 86400000) : null;
+        const prices = h?.prices || [];
+        const first = prices.length ? +prices[0][1] : null;
+        const drop = first && +it.price < first ? ((first - it.price) / first) * 100 : 0;
+        if ((days != null && days >= 60) || drop >= 3) out.push({ it, days, drop, views: h?.views_total ?? null });
+      }
+      return out.sort((a, b2) => (b2.days || 0) - (a.days || 0));
+    }
     let pp = null;      // panel
     let ppLayer = null; // capa del mapa
     let ppData = [];    // edificios descargados
@@ -2251,6 +2319,7 @@
         pp.dataset.unitsEqDw = f.unitsEqDw ? "1" : "";
         pp.dataset.mode = PRESETS[b.dataset.preset].mode || "";
         $$("[data-preset]", pp).forEach((x) => x.classList.toggle("ghost", x !== b));
+        if (pp.dataset.mode === "estancados") { showStagnant(); return; }
         if (ppData.length && (pp.dataset.mode !== "solares" || ppParcels.length)) showResults(); else runProspect();
       }));
       $$("select, input", pp).forEach((el) => el.addEventListener("input", debounce(() => { pp.dataset.unitsEqDw = ""; if (el.id === "ppUse" || el.id === "ppCond") pp.dataset.mode = ""; if (ppData.length) showResults(); }, 350)));
@@ -2263,7 +2332,26 @@
       pp?.classList.remove("open");
       ppLayer?.clearLayers();
     }
+    async function showStagnant() {
+      const status = $("#ppStatus", pp);
+      status.textContent = "Buscando anuncios de la zona visible…";
+      ppLayer.clearLayers();
+      const list = await stagnantListings();
+      status.textContent = list.length
+        ? `${fmtInt(list.length)} anuncios llevan 60 días o más publicados o han bajado de precio. Son propietarios que quizá agradezcan ayuda profesional.`
+        : "No hay anuncios estancados en la zona visible. Aleja el mapa o prueba en otra zona.";
+      list.forEach(({ it }) => L.circleMarker([it.lat, it.lng], { radius: 8, color: "#d97706", weight: 2, fillColor: "#f59e0b", fillOpacity: 0.6 }).addTo(ppLayer).on("click", () => VV.openListing(it.id)));
+      $("#ppRes", pp).innerHTML = list.map(({ it, days, drop, views }, i) => `<div class="pp-item" data-st="${i}">
+          <b>${esc(it.title || it.type)}${it.demo ? " · ejemplo" : ""}</b>
+          <div>${esc(VV.formatPrice ? VV.formatPrice(it) : fmtEur(it.price))} · ${days != null ? `${fmtInt(days)} días publicado` : "fecha desconocida"}${drop >= 1 ? ` · ha bajado ${esc(String(Math.round(drop)))} %` : ""}${views != null ? ` · ${fmtInt(views)} visitas` : ""}</div>
+          <div>${esc(it.zone || it.city || "")}</div>
+        </div>`).join("");
+      $$("[data-st]", pp).forEach((el) => el.addEventListener("click", () => VV.openListing(list[+el.dataset.st].it.id)));
+      $("#ppCsv", pp).disabled = true; $("#ppLetters", pp).disabled = true;
+      pp._res = [];
+    }
     async function runProspect() {
+      if (pp.dataset.mode === "estancados") return showStagnant();
       const b = VV.map.getBounds();
       const s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast();
       const hKm = distKm(s, w, n, w), wKm = distKm(s, w, s, e);
@@ -2299,18 +2387,22 @@
         ppParcels = [...byRc.values()];
         ppParcelKey = key;
       }
-      showResults();
+      await showResults();
     }
-    function showResults() {
+    async function showResults() {
       const f = ppFilters();
       const solares = pp.dataset.mode === "solares";
       let res = solares
         ? vacantParcels(ppParcels, ppData).filter((p) => (!f.areaMin || (p.area || 0) >= f.areaMin) && (!f.areaMax || (p.area || 0) <= f.areaMax))
         : applyFilters(ppData, f);
       if (!solares && f.unitsEqDw) res = res.filter((b) => b.units && b.dwellings && b.units <= b.dwellings + 2);
+      const iteMode = pp.dataset.mode === "ite";
+      if (iteMode) res = await iteCandidates(res);
       res.sort((a, b) => (b.area || 0) - (a.area || 0));
       const status = $("#ppStatus", pp);
-      status.textContent = solares
+      status.textContent = iteMode
+        ? `${fmtInt(res.length)} edificios de viviendas deben pasar la inspección técnica este año o el próximo. Las comunidades suelen afrontar derramas: buen momento para ofrecer una valoración.`
+        : solares
         ? `${fmtInt(res.length)} solares urbanos sin edificar en la zona (de ${fmtInt(ppParcels.length)} parcelas). Compruébalos en la ficha: el Catastro puede no tener aún una obra reciente.`
         : `${fmtInt(res.length)} de ${fmtInt(ppData.length)} edificios cumplen los filtros${res.length > 300 ? " (se muestran los 300 más grandes)" : ""}.`;
       const shown = res.slice(0, 300);
@@ -2323,7 +2415,7 @@
         bd._poly = poly;
       });
       $("#ppRes", pp).innerHTML = shown.map((bd, i) => `<div class="pp-item" data-i="${i}">
-          ${bd.solar ? `<b>🟩 Solar sin edificar</b><div>${esc(fmtInt(bd.area || 0))} m² de parcela</div>` : `<b>${esc(USES[bd.use] || bd.use || "Edificio")} · ${bd.year ? esc(String(bd.year)) : "año ?"}</b>
+          ${bd.solar ? `<b>🟩 Solar sin edificar</b><div>${esc(fmtInt(bd.area || 0))} m² de parcela</div>` : `<b>${esc(USES[bd.use] || bd.use || "Edificio")} · ${bd.year ? esc(String(bd.year)) : "año ?"}${bd.iteYear ? ` · 📅 ${esc(bd.iteRule)} ${bd.iteFirst ? "por primera vez" : "(renovación)"} en ${bd.iteYear}` : ""}</b>
           <div>${esc(fmtInt(bd.area || 0))} m² · ${esc(String(bd.dwellings ?? 0))} viviendas · ${esc(String(bd.units ?? "?"))} inmuebles${bd.cond && bd.cond !== "functional" ? ` · ${bd.cond === "ruin" ? "ruina" : "deficiente"}` : ""}</div>`}
           <div>RC ${esc(bd.rc)} <button type="button" class="pro-btn sm ghost" data-save="${i}" style="min-height:24px;padding:2px 8px;">💼</button></div>
         </div>`).join("");
@@ -2910,6 +3002,11 @@ ${imgs.map((u, i) => `      <image id="${i + 1}">\n        <url>${xmlEsc(u)}</ur
               <button type="button" class="pro-btn" id="xCsv">⬇️ CSV (Excel)</button>
               <button type="button" class="pro-btn ghost" id="xTxt">📋 Copiar texto</button>
             </div>
+            <div class="pro-card" style="margin-top:12px;">
+              <b>🔗 Publicación automática (feed XML)</b>
+              <div class="pro-muted" style="margin:4px 0 8px;">Un enlace fijo con todos tus anuncios publicados. Dáselo una vez a cada portal o programa que acepte feeds Kyero: lo leerán solos cada día, con altas, bajas y cambios de precio.</div>
+              <div id="xFeed">Cargando…</div>
+            </div>
           </div>
           <div data-xpane="imp" hidden>
             <div class="pro-note">Importa tu cartera desde el <b>feed XML (Kyero)</b> o un <b>CSV/Excel</b> exportado de tu programa o de tu web. Los inmuebles se añaden a <b>Oficina → Cartera</b> en estado «En venta».<br><br>
@@ -2941,6 +3038,28 @@ ${imgs.map((u, i) => `      <image id="${i + 1}">\n        <url>${xmlEsc(u)}</ur
       renderList();
       $("#xDemo", box).addEventListener("change", (e) => { includeDemo = e.target.checked; renderList(); });
       const chosen = () => { const l = current.filter((it) => selected.has(it.id)); if (!l.length) showToast("Marca al menos un anuncio"); return l; };
+      // Enlace del feed: https://<proyecto>.supabase.co/functions/v1/feed?t=<token>
+      const feedBox = $("#xFeed", box);
+      const feedUrl = (t) => `${String(window.VIVIENDIA_CONFIG?.supabaseUrl || "").replace(/\/$/, "")}/functions/v1/feed?t=${t}`;
+      const paintFeed = async () => {
+        if (!VV.sb) { feedBox.innerHTML = `<div class="pro-muted">Necesita Supabase configurado.</div>`; return; }
+        if (!VV.user) { feedBox.innerHTML = `<button type="button" class="pro-btn sm" id="xFeedLogin">Inicia sesión para crear tu enlace</button>`; $("#xFeedLogin", box).addEventListener("click", () => VV.openLogin()); return; }
+        const { data, error } = await VV.sb.from("agent_feeds").select("token, enabled").maybeSingle();
+        if (error) { feedBox.innerHTML = `<div class="pro-muted">${/agent_feeds|schema cache|does not exist/i.test(error.message) ? "Falta activarlo en Supabase: ejecuta <code>schema_pro.sql</code> y publica la función <code>feed</code>." : esc(error.message)}</div>`; return; }
+        if (!data) { feedBox.innerHTML = `<button type="button" class="pro-btn primary sm" id="xFeedNew">Crear mi enlace</button>`; $("#xFeedNew", box).addEventListener("click", async () => { const r = await VV.sb.from("agent_feeds").insert({}); if (r.error) showToast(r.error.message); paintFeed(); }); return; }
+        const url = feedUrl(data.token);
+        feedBox.innerHTML = `<input class="p-input" readonly value="${esc(url)}" style="width:100%;font-size:.75rem;" onclick="this.select()">
+          <div class="of-item-actions" style="margin-top:6px;flex-wrap:wrap;">
+            <button type="button" class="pro-btn sm" id="xFeedCopy">📋 Copiar enlace</button>
+            <a class="pro-btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">Ver XML</a>
+            <button type="button" class="pro-btn sm ghost" id="xFeedToggle">${data.enabled ? "⏸ Pausar" : "▶️ Reactivar"}</button>
+            <button type="button" class="pro-btn sm ghost" id="xFeedRenew" title="El enlace anterior dejará de funcionar">🔄 Cambiar enlace</button>
+          </div>${data.enabled ? "" : `<div class="pro-note">Pausado: los portales recibirán el feed vacío.</div>`}`;
+        $("#xFeedCopy", box).addEventListener("click", async () => { try { await navigator.clipboard.writeText(url); showToast("Enlace copiado"); } catch (_) { showToast("Copia el enlace a mano"); } });
+        $("#xFeedToggle", box).addEventListener("click", async () => { await VV.sb.from("agent_feeds").update({ enabled: !data.enabled }).eq("user_id", VV.user.id); paintFeed(); });
+        $("#xFeedRenew", box).addEventListener("click", async () => { if (!confirm("El enlace actual dejará de funcionar y tendrás que dar el nuevo a cada portal. ¿Seguir?")) return; await VV.sb.from("agent_feeds").update({ token: crypto.randomUUID() }).eq("user_id", VV.user.id); paintFeed(); });
+      };
+      paintFeed();
       $("#xXml", box).addEventListener("click", () => { const l = chosen(); if (l.length) { download(`viviendia-kyero-${stamp()}.xml`, kyeroXml(l), "application/xml"); showToast(`XML con ${l.length} anuncio${l.length > 1 ? "s" : ""} descargado`); } });
       $("#xCsv", box).addEventListener("click", () => { const l = chosen(); if (l.length) { download(`viviendia-anuncios-${stamp()}.csv`, toCsv(l), "text/csv;charset=utf-8"); showToast("CSV descargado"); } });
       $("#xTxt", box).addEventListener("click", async () => {

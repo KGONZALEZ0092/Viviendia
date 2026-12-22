@@ -1,6 +1,6 @@
 // Viviendia: funciona como app instalada y abre aunque no haya conexión (con los últimos datos guardados).
-const CACHE = "viviendia-v6";
-const SHELL = ["./", "./index.html", "./pro.js", "./pro.css", "./chart.js", "./popups.js", "./hipoteca.js", "./portal.js", "./inmueble.js", "./mercado.js", "./comparar.js", "./afinidad.js", "./config.js", "./vendor/qrcode.js",
+const CACHE = "viviendia-v7";
+const SHELL = ["./", "./index.html", "./pro.js", "./pro.css", "./chart.js", "./popups.js", "./hipoteca.js", "./portal.js", "./inmueble.js", "./mercado.js", "./comparar.js", "./afinidad.js", "./calidad.js", "./config.js", "./vendor/qrcode.js",
   "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./offline.html"];
 
 self.addEventListener("install", (e) => {
@@ -13,7 +13,12 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  // Servicios externos (Catastro, mapas, Supabase…): siempre en directo, sin pasar por aquí
+  // Fotos de anuncios (Supabase Storage): en directo y, sin conexión, la copia guardada con «Usar sin conexión»
+  if (url.origin !== self.location.origin && url.pathname.includes("/storage/v1/object/public/")) {
+    e.respondWith(fetch(req).catch(async () => (await caches.match(req)) || Response.error()));
+    return;
+  }
+  // Resto de servicios externos (Catastro, mapas, Supabase…): siempre en directo, sin pasar por aquí
   if (url.origin !== self.location.origin) return;
   // Archivos propios: primero la red (para tener siempre la última versión) y, sin conexión, la copia guardada
   e.respondWith(
