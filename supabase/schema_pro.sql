@@ -995,3 +995,12 @@ begin
 end $$;
 revoke all on function public.moderate_listing(uuid, text) from public;
 grant execute on function public.moderate_listing(uuid, text) to authenticated;
+
+-- =====================================================================
+-- 20. Ficha técnica del anuncio (planta, estado, ascensor, orientación,
+--     año, certificado energético, calefacción, comunidad, parcela...)
+-- =====================================================================
+alter table public.listings add column if not exists features jsonb not null default '{}'::jsonb;
+alter table public.listings drop constraint if exists listings_features_chk;
+alter table public.listings add constraint listings_features_chk
+  check (jsonb_typeof(features) = 'object' and pg_column_size(features) <= 4000);

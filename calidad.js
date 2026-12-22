@@ -217,3 +217,16 @@
     window.VVQuality = { precheck, openVerify, openModeration, prepareOffline, badgeOf };
   });
 })();
+
+// Foto de reserva: si una foto de anuncio no carga (enlace roto, sin conexión), se muestra un dibujo neutro
+(function () {
+  const FB = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><rect width="160" height="120" fill="#e2e8f0"/><g fill="none" stroke="#94a3b8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 62 80 38l30 24"/><path d="M58 56v30h16V72h12v14h16V56"/></g><text x="80" y="108" text-anchor="middle" font-family="Arial" font-size="10" fill="#64748b">Foto no disponible</text></svg>');
+  const fix = (img) => { if (img.dataset.fb) return; img.dataset.fb = "1"; img.classList.add("img-fb"); img.src = FB; };
+  document.addEventListener("error", (e) => {
+    const t = e.target;
+    if (t && t.tagName === "IMG" && !t.classList.contains("leaflet-tile") && !t.closest(".leaflet-pane")) fix(t);
+  }, true);
+  // Anuncios sin fotos: la tarjeta lleva <img alt=""> sin src
+  const empty = () => document.querySelectorAll('img[alt=""]:not([src])').forEach((img) => { if (img.closest(".pr-card, .lc-cell, .ad-carousel, .listing-card")) fix(img); });
+  new MutationObserver(empty).observe(document.documentElement, { childList: true, subtree: true });
+})();
