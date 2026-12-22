@@ -570,6 +570,14 @@ select id from auth.users where email = 'TU_EMAIL';</pre></div></div>`);
       LS.set("vv_pp_last", { lat: s.lat, lng: s.lng });
       openPassport({ rc: s.rc, lat: s.lat, lng: s.lng });
     });
+    // Enlace desde las páginas por municipio: #zona=lat,lng,zoom abre el portal en esa zona
+    const zm = location.hash.match(/^#zona=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(\d+))?/);
+    if (zm) {
+      setTimeout(() => {
+        try { VV.setAppMode?.("portal"); VV.showSearch?.(); VV.map.setView([+zm[1], +zm[2]], +(zm[3] || 14)); VV.renderPins?.(); } catch (_) {}
+        try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+      }, 400);
+    }
     const qs = new URLSearchParams(location.search);
     if (qs.get("pasaporte")) {
       const [la, ln] = String(qs.get("ll") || "").split(",").map(Number);

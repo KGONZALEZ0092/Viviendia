@@ -38,3 +38,7 @@ python3 ibi_tipos.py tipos_2026.xls ../../data/ibi.json 2026
 
 Formato: `m[códigoINE] = [tipo urbana %, año de la última revisión catastral, tipo rústica %]`.
 Actualizar una vez al año (los ayuntamientos aprueban los tipos para el ejercicio siguiente).
+
+## Páginas por municipio (buscadores)
+
+`python3 tools/datos/paginas_municipio.py` regenera `zonas/*.html` (una página por municipio con precio propio), `zonas/index.html` y `sitemap.xml` a partir de los archivos de `data/`. Ejecútalo después de actualizar precios, alquiler, renta o IBI. Para que Google las encuentre antes, da de alta la web en Google Search Console y envía `sitemap.xml`.
