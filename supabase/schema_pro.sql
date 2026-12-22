@@ -841,3 +841,13 @@ begin
 end $$;
 revoke all on function public.unsubscribe_price_watch(uuid) from public;
 grant execute on function public.unsubscribe_price_watch(uuid) to anon, authenticated;
+
+-- =====================================================================
+-- 17. VISITA VIRTUAL DEL ANUNCIO (vídeo o recorrido 360°)
+-- Solo enlaces https de proveedores conocidos; la web los convierte en su reproductor incrustable.
+-- =====================================================================
+alter table public.listings add column if not exists tour_url text;
+alter table public.listings drop constraint if exists listings_tour_url_check;
+alter table public.listings add constraint listings_tour_url_check check (
+  tour_url is null or (char_length(tour_url) <= 300 and tour_url ~* '^https://([a-z0-9-]+\.)?(youtube\.com|youtu\.be|vimeo\.com|matterport\.com|kuula\.co|momento360\.com)/')
+);

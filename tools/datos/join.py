@@ -23,7 +23,7 @@ for m in mv['munis']:
 print('emparejados',len(muni),'sin emparejar',miss,file=sys.stderr)
 years=[o.get('y') for o in rt.values() if o.get('y')]
 year=max(years)
-out={'periodo':'2.º trimestre de 2026','fuente':'Ministerio de Vivienda y Agenda Urbana · Valor tasado de la vivienda libre','nac':mv['nac'],'prov':mv['prov'],'muni':muni}
+out={'periodo':mv.get('periodo','2.º trimestre de 2026'),'fuente':'Ministerio de Vivienda y Agenda Urbana · Valor tasado de la vivienda libre','nac':mv['nac'],'prov':mv['prov'],'muni':muni}
 json.dump(out,open('work/precios.json','w'),ensure_ascii=False,separators=(',',':'))
 renta={'year':year,'fuente':'INE · Atlas de Distribución de Renta de los Hogares','nac':{'h':40605,'p':15948},'muni':{c:[o.get('h'),o.get('p')] for c,o in rt.items() if o.get('h') and o.get('y')==year}}
 json.dump(renta,open('work/renta.json','w'),ensure_ascii=False,separators=(',',':'))

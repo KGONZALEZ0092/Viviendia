@@ -2563,11 +2563,12 @@
       <button type="button" class="pr-tool" id="btnPrFilters" aria-expanded="false" aria-controls="prAdv">⚙️ Filtros <span class="pr-badge" id="prFiltersN" hidden></span></button>
       <button type="button" class="pr-tool" id="btnPrDraw" title="Dibuja en el mapa la zona exacta donde buscas">✏️ Dibujar zona</button>
       <button type="button" class="pr-tool" id="btnPrSave" title="Guarda esta búsqueda y te avisamos de los anuncios nuevos">🔔 Guardar búsqueda</button>
+      <button type="button" class="pr-tool" id="btnPrFit" title="Dinos qué buscas y te marcamos cuánto encaja cada anuncio">🎯 Lo que busco</button>
     </div>
     <form class="pr-adv" id="prAdv" hidden>
       <div class="pr-adv-mob">
         <label>Tipo<select id="prTypeM" class="p-input"><option value="all">Todos</option><option value="Piso">Pisos</option><option value="Casa o chalet">Casas o chalets</option><option value="Ático">Áticos</option><option value="Local o nave">Locales y oficinas</option><option value="Terreno">Terrenos</option></select></label>
-        <label>Ordenar<select id="prSortM" class="p-input"><option value="recent">Más recientes</option><option value="price-asc">Precio: más bajo</option><option value="price-desc">Precio: más alto</option><option value="m2-asc">€/m²: más bajo</option><option value="area-desc">Más grandes</option></select></label>
+        <label>Ordenar<select id="prSortM" class="p-input"><option value="recent">Más recientes</option><option value="price-asc">Precio: más bajo</option><option value="price-desc">Precio: más alto</option><option value="m2-asc">€/m²: más bajo</option><option value="area-desc">Más grandes</option><option value="fit">🎯 Encaja conmigo</option></select></label>
       </div>
       <div class="pr-adv-row">
         <label>Precio mínimo<input type="text" inputmode="numeric" id="prPmin" class="p-input" placeholder="Sin mínimo" /></label>
@@ -2597,6 +2598,7 @@
         <option value="price-desc">Precio: más alto</option>
         <option value="m2-asc">€/m²: más bajo</option>
         <option value="area-desc">Más grandes</option>
+        <option value="fit">🎯 Encaja conmigo</option>
       </select>
     </div>
     <div class="pr-count" id="prCount">—</div>
@@ -3871,7 +3873,25 @@
         return [...own, ...demo];
       }
 
-      const LISTING_COLUMNS = "id, owner_id, created_at, op, type, title, description, city, province, display_address, hide_exact_address, lat, lng, rc, price, area, rooms, baths, extras, photos";
+      const LISTING_COLUMNS = "id, owner_id, created_at, op, type, title, description, city, province, display_address, hide_exact_address, lat, lng, rc, price, area, rooms, baths, extras, photos, tour_url";
+
+      // Visita virtual: solo proveedores conocidos, convertidos a su reproductor incrustable
+      function tourEmbedUrl(raw) {
+        let u;
+        try { u = new URL(String(raw || "").trim()); } catch (_) { return null; }
+        if (u.protocol !== "https:") return null;
+        const h = u.hostname.replace(/^www\./, "").replace(/^m\./, "");
+        if (h === "youtu.be") { const id = u.pathname.slice(1).split("/")[0]; return /^[\w-]{6,20}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null; }
+        if (h === "youtube.com") {
+          const id = u.searchParams.get("v") || (u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{6,20})/) || [])[1];
+          return id && /^[\w-]{6,20}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null;
+        }
+        if (h === "vimeo.com" || h === "player.vimeo.com") { const id = (u.pathname.match(/(\d{5,12})/) || [])[1]; return id ? `https://player.vimeo.com/video/${id}` : null; }
+        if (h === "my.matterport.com") { const m = u.searchParams.get("m"); return m && /^[\w-]{5,40}$/.test(m) ? `https://my.matterport.com/show/?m=${m}` : null; }
+        if (h === "kuula.co") { const id = (u.pathname.match(/\/(?:post|share)\/([\w-]{3,40})/) || [])[1]; return id ? `https://kuula.co/share/${id}?fs=1&vr=1&thumbs=1` : null; }
+        if (h === "momento360.com") return /^\/e\/[\w/-]+$/.test(u.pathname) ? `https://momento360.com${u.pathname}` : null;
+        return null;
+      }
 
       function mapRemoteListing(row) {
         return {
@@ -3895,6 +3915,7 @@
           extras: Array.isArray(row.extras) ? row.extras : [],
           photos: Array.isArray(row.photos) ? row.photos : [],
           createdAt: row.created_at || null,
+          tourUrl: row.tour_url || "",
           desc: row.description || ""
         };
       }
@@ -3981,6 +4002,7 @@
         else if (sort === "price-desc") items.sort((a, b) => b.price - a.price);
         else if (sort === "m2-asc") items.sort((a, b) => pm2(a) - pm2(b));
         else if (sort === "area-desc") items.sort((a, b) => (b.area || 0) - (a.area || 0));
+        else if (sort === "fit" && window.VVFit) items.sort((a, b) => (window.VVFit.score(b)?.pct ?? -1) - (window.VVFit.score(a)?.pct ?? -1));
         list.innerHTML = items.slice(0, 100).map((it) => `
           <button type="button" class="pr-card" data-pr-id="${esc(it.id)}">
             ${it.photos?.[0] ? `<img src="${esc(typeof it.photos[0] === "string" ? it.photos[0] : it.photos[0].url || "")}" alt="" loading="lazy" />` : `<img alt="" />`}
@@ -3989,6 +4011,7 @@
               <span>${esc(it.title || it.type || "")}</span>
               <span>${esc([it.area ? `${fmtInt(it.area)} m²` : "", it.rooms ? `${it.rooms} hab.` : "", it.baths ? `${it.baths} baños` : "", it.zone || it.city || ""].filter(Boolean).join(" · "))}</span>
               ${it.area && it.op !== "alquilar" ? `<span class="pr-m2">${esc(fmtInt(Math.round(it.price / it.area)))} €/m²</span>` : ""}
+              ${window.VVFit?.badge(it) || ""}${it.tourUrl ? `<span class="tour-badge">🎥 Visita virtual</span>` : ""}
             </div>
           </button>`).join("");
       }
@@ -4177,6 +4200,7 @@
           </div>
 
           <p style="font-size:0.82rem;color:var(--tx-2);line-height:1.45;white-space:pre-line;">${esc(item.desc)}</p>
+          ${tourEmbedUrl(item.tourUrl) ? `<div class="tour-box"><div class="tour-head">🎥 Visita virtual</div><div class="tour-frame"><iframe src="${esc(tourEmbedUrl(item.tourUrl))}" title="Visita virtual del inmueble" loading="lazy" allow="fullscreen; xr-spatial-tracking; accelerometer; gyroscope" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe></div></div>` : ""}
 
           ${(item.extras && item.extras.length) ? `
             <div class="filter-chips-row">
@@ -4419,7 +4443,8 @@
             rooms: d.rooms,
             baths: d.baths,
             extras: d.extras,
-            photos: photoUrls
+            photos: photoUrls,
+            ...(d.tourUrl ? { tour_url: d.tourUrl } : {})
           });
           if (listingError) throw new Error(listingError.message);
 
@@ -4662,6 +4687,11 @@
             </div>
             <div class="photo-preview-grid" id="newAdPhotoGrid"></div>
             <div class="field-col">
+              <label for="newAdTour">Visita virtual (opcional)</label>
+              <input type="url" id="newAdTour" class="p-input" placeholder="Enlace de YouTube, Vimeo, Matterport, Kuula o Momento360" />
+              <small style="color:var(--tx-3);font-size:.7rem;">Vídeo del inmueble o recorrido 360°. Se verá dentro del anuncio.</small>
+            </div>
+            <div class="field-col">
               <label>Título del anuncio</label>
               <input type="text" id="newAdTitle" class="p-input" placeholder="Ej. Piso luminoso con terraza y vistas en Alella" />
             </div>
@@ -4797,6 +4827,12 @@
           const price = parseFloat(document.getElementById("newAdPrice")?.value || "0");
           const area = parseFloat(document.getElementById("newAdArea")?.value || "0");
           const desc = (document.getElementById("newAdDesc")?.value || "").trim().slice(0, 4000);
+          const tourRaw = (document.getElementById("newAdTour")?.value || "").trim();
+          const tourUrl = tourRaw ? tourEmbedUrl(tourRaw) && tourRaw : "";
+          if (tourRaw && !tourUrl) {
+            showToast("El enlace de la visita virtual debe ser de YouTube, Vimeo, Matterport, Kuula o Momento360");
+            return;
+          }
 
           if (!addr) {
             showToast("Indica la calle, número y municipio del inmueble");
@@ -4870,7 +4906,7 @@
               hideExact: draftHideExact, lat: jitterLat, lng: jitterLng,
               exactAddress: addr, exactLat: adLat, exactLng: adLng,
               price, area, rooms: draftRooms, baths: draftBaths,
-              extras: [...selectedExtras], photos: uploadedPhotos
+              extras: [...selectedExtras], photos: uploadedPhotos, tourUrl
             });
             if (!ok) {
               restoreBtn();
@@ -4901,6 +4937,7 @@
             lng: jitterLng,
             extras: [...selectedExtras],
             photos: uploadedPhotos.map((p) => p.dataUrl),
+            tourUrl,
             desc
           };
 
@@ -6940,6 +6977,25 @@
         }
       });
 
+      const EEA_NATURA = "https://bio.discomap.eea.europa.eu/arcgis/rest/services/ProtectedSites/Natura2000Sites/MapServer";
+      // Red Natura 2000 en toda España (base de datos europea): espacios que contienen el punto
+      async function checkNatura(lat, lng) {
+        const d = 0.001;
+        const ext = [lng - d, lat - d, lng + d, lat + d].map((v) => v.toFixed(6)).join(",");
+        const data = await catFetch(`${EEA_NATURA}/identify?geometry=${lng.toFixed(6)},${lat.toFixed(6)}&geometryType=esriGeometryPoint&sr=4326&layers=all:0,1&tolerance=0&mapExtent=${ext}&imageDisplay=200,200,96&returnGeometry=false&f=json`, { timeout: 12000, retries: 1 });
+        if (!data || data.error) throw new Error("Red Natura no disponible");
+        const seen = new Map();
+        asArray(data.results).forEach((r) => {
+          const a = r.attributes || {};
+          const code = a.SITECODE || r.value;
+          const prev = seen.get(code) || { name: a.SITENAME || r.value || "Espacio Natura 2000", code, zec: false, zepa: false };
+          if (r.layerId === 0) prev.zec = true;
+          if (r.layerId === 1) prev.zepa = true;
+          seen.set(code, prev);
+        });
+        return [...seen.values()].map((x) => `${x.name} (${[x.zec ? "ZEC" : "", x.zepa ? "ZEPA" : ""].filter(Boolean).join(" y ") || "Natura 2000"})`);
+      }
+
       const wmsOverlay = (url, layers, extra = {}) => L.tileLayer.wms(url, {
         layers,
         format: "image/png",
@@ -6950,6 +7006,7 @@
         ...extra
       });
 
+      const AGE_BANDS = [[1900, "#7f1d1d", "Antes de 1900"], [1940, "#b91c1c", "1900–1939"], [1960, "#ea580c", "1940–1959"], [1980, "#f59e0b", "1960–1979"], [2000, "#84cc16", "1980–1999"], [2010, "#10b981", "2000–2009"], [9999, "#0ea5e9", "Desde 2010"]];
       const THEMATIC_LAYERS = [
         { key: "inund_t10", group: "Riesgos", label: "Inundable fluvial · 10 años", note: "Alta probabilidad", color: "#1d4ed8", make: () => wmsOverlay(IDEE_INUNDACIONES, "NZ.Flood.FluvialT10", { attribution: "© MITECO SNCZI" }) },
         { key: "inund_t100", group: "Riesgos", label: "Inundable fluvial · 100 años", note: "Probabilidad media", color: "#3b82f6", make: () => wmsOverlay(IDEE_INUNDACIONES, "NZ.Flood.FluvialT100", { attribution: "© MITECO SNCZI" }) },
@@ -6961,11 +7018,13 @@
         { key: "ruido_air", group: "Ruido (mapa europeo, cobertura parcial)", label: "Ruido de aeropuertos (Lden)", note: "Agencia Europea de Medio Ambiente", color: "#7f1d1d", make: () => new NoiseLayer("air", { pane: "thematicPane", maxZoom: 20, attribution: "Ruido © EEA" }) },
         { key: "alquiler", group: "Mercado", label: "Precio del alquiler (€/m²/mes)", note: "Índice del Ministerio por sección censal · visible al acercarte", color: "#0ea5e9", make: () => new RentLayer() },
         { key: "precio", group: "Mercado", label: "Precio de la vivienda (€/m²)", note: "Valor tasado oficial (> 25.000 hab.) y estimación para el resto", color: "#f97316", make: () => new PriceLayer() },
-        { key: "natura", group: "Medio natural (Cataluña)", label: "Red Natura 2000", note: "ZEC y ZEPA", color: "#16a34a", make: () => new ArcGisExportLayer(DIBA_SITAC, "8", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
+        { key: "natura_es", group: "Medio natural (toda España)", label: "Red Natura 2000", note: "ZEC y ZEPA · Agencia Europea de Medio Ambiente", color: "#22c55e", make: () => new ArcGisExportLayer(EEA_NATURA, "0,1", { pane: "thematicPane", maxZoom: 20, attribution: "Red Natura 2000 © EEA" }) },
+        { key: "natura", group: "Medio natural (Cataluña)", label: "Red Natura 2000 (detalle)", note: "ZEC y ZEPA", color: "#16a34a", make: () => new ArcGisExportLayer(DIBA_SITAC, "8", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
         { key: "pein", group: "Medio natural (Cataluña)", label: "Espacios PEIN", note: "Plan de espacios de interés natural", color: "#65a30d", make: () => new ArcGisExportLayer(DIBA_SITAC, "7", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
         { key: "parcs", group: "Medio natural (Cataluña)", label: "Parques naturales (Diputació)", note: "Provincia de Barcelona", color: "#15803d", make: () => new ArcGisExportLayer(DIBA_SITAC, "9", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona" }) },
         { key: "muc_clas", group: "Urbanismo (provincia de Barcelona)", label: "Clasificación del suelo", note: "Mapa Urbanístico de Catalunya", color: "#f59e0b", make: () => new ArcGisExportLayer(DIBA_SITAC, "4", { pane: "thematicPane", maxZoom: 20, attribution: "© Generalitat (MUC) · Diputació de Barcelona" }) },
         { key: "muc_qual", group: "Urbanismo (provincia de Barcelona)", label: "Calificación del suelo", note: "Zonas y sistemas", color: "#f97316", make: () => new ArcGisExportLayer(DIBA_SITAC, "5", { pane: "thematicPane", maxZoom: 20, attribution: "© Generalitat (MUC) · Diputació de Barcelona" }) },
+        { key: "antiguedad", group: "Edificios", label: "Antigüedad de los edificios", note: `Año de construcción del Catastro · visible al acercarte · ${AGE_BANDS.map((b) => b[2]).join(", ")}`, color: "#ea580c", make: () => new AgeLayer() },
         { key: "sigpac", group: "Campo y relieve", label: "SIGPAC · recintos", note: "Visible al acercarte", color: "#eab308", make: () => wmsOverlay(SIGPAC_WMS, "AU.Sigpac:recinto", { minZoom: 15, attribution: "© FEGA SIGPAC" }) },
         { key: "curvas", group: "Campo y relieve", label: "Curvas de nivel", note: "IGN", color: "#a16207", make: () => wmsOverlay(IDEE_MDT, "EL.ContourLine", { attribution: "© IGN" }) }
       ];
@@ -7242,7 +7301,7 @@
         state.afecciones = null;
 
         const cat = inCatalonia(lat, lng);
-        const [fluv, mar, sigpac, elev, diba, radon, cteRadon, noise] = await Promise.allSettled([
+        const [fluv, mar, sigpac, elev, diba, radon, cteRadon, noise, natura] = await Promise.allSettled([
           checkFlood(lat, lng, "fluvial"),
           checkFlood(lat, lng, "marina"),
           checkSigpac(lat, lng),
@@ -7250,7 +7309,8 @@
           cat ? checkDiba(lat, lng) : Promise.resolve(null),
           radonAt(lat, lng),
           radonCteAt(lat, lng),
-          noiseAt(lat, lng)
+          noiseAt(lat, lng),
+          checkNatura(lat, lng)
         ]);
         if (stale()) return;
 
@@ -7310,17 +7370,18 @@
           }
         } else html += afRow("Ruido (Lden)", na, "na");
 
-        if (cat) {
-          if (diba.status === "fulfilled" && diba.value) {
-            const v = diba.value;
-            const prot = [...v.natura.map((n) => `Red Natura 2000: ${n}`), ...v.pein.map((n) => `PEIN: ${n}`), ...v.parcs.map((n) => `Parque: ${n}`)];
+        {
+          // Red Natura 2000 de toda España (EEA) y, en Cataluña, además PEIN y parques
+          const dv = cat && diba.status === "fulfilled" ? diba.value : null;
+          const n2k = natura.status === "fulfilled" ? natura.value : dv ? dv.natura : null;
+          const prot = [...(n2k || []).map((n) => `Red Natura 2000: ${n}`), ...(dv ? dv.pein.map((n) => `PEIN: ${n}`) : []), ...(dv ? dv.parcs.map((n) => `Parque: ${n}`) : [])];
+          if (n2k === null && !dv) html += afRow("Espacios protegidos", na, "na");
+          else {
             if (prot.length) warnings++;
-            const txt = prot.length ? prot.map(esc).join("<br/>") : "No · fuera de espacios protegidos";
+            const txt = prot.length ? prot.map(esc).join("<br/>") : `No · fuera de la Red Natura 2000${cat ? " y de espacios PEIN" : ""}`;
             html += afRow("Espacios protegidos", txt, prot.length ? "yes" : "no");
             summary.rows.push(["Espacios protegidos", prot.length ? prot.join(" · ") : "No"]);
-          } else html += afRow("Espacios protegidos", na, "na");
-        } else {
-          html += afRow("Espacios protegidos", "Por ahora solo en Cataluña", "na");
+          }
         }
 
         if (state.catastro?.clase === "UR") {
@@ -7911,9 +7972,15 @@
           if (seq !== marketSeq) return;
           if (rent) html += rent.html;
           const r = codes.muni && renta?.muni?.[codes.muni];
+          const rs = await rentaSeccionAt(lat, lng).catch(() => null);
+          if (seq !== marketSeq) return;
+          if (rs?.v?.[0]) {
+            const vsMun = r?.[0] ? Math.round((rs.v[0] / r[0] - 1) * 100) : null;
+            html += afRow("Renta media del barrio (INE)", `<strong>${esc(fmtEur(rs.v[0]))}/año por hogar</strong>${rs.v[1] ? ` · ${esc(fmtEur(rs.v[1]))} por persona` : ""}${vsMun != null ? ` · ${esc(fmtPct(vsMun))} vs. el municipio` : ""} · sección censal ${esc(rs.c)} · ${esc(String(rs.y))}`);
+          }
           if (r) {
             const vsEs = renta.nac?.h ? Math.round((r[0] / renta.nac.h - 1) * 100) : null;
-            html += afRow("Renta media por hogar (INE)", `${esc(fmtEur(r[0]))}/año${vsEs != null ? ` · ${esc(fmtPct(vsEs))} vs. España` : ""} · ${esc(String(renta.year))}`);
+            html += afRow("Renta media por hogar (INE)", `${esc(fmtEur(r[0]))}/año${vsEs != null ? ` · ${esc(fmtPct(vsEs))} vs. España` : ""} · ${esc(String(renta.year))}${rs?.v?.[0] ? " · municipio" : ""}`);
             if (r[1]) html += afRow("Renta media por persona (INE)", `${esc(fmtEur(r[1]))}/año`);
           }
           if (ipv) {
@@ -7972,6 +8039,15 @@
         return null;
       }
 
+      // Renta media por sección censal (INE, Atlas de Distribución de Renta), cruzada con la sección del punto
+      async function rentaSeccionAt(lat, lng) {
+        const sec = await rentSectionAt(lat, lng);
+        const c = sec?.c;
+        if (!c || c.length !== 10) return null;
+        const data = await fetchJsonCached(`${DATA_BASE}renta_secc/${c.slice(0, 2)}.json`);
+        const v = data?.s?.[c];
+        return v ? { c, v, y: data.y } : null;
+      }
       function rentTooltip(p) {
         const parts = [];
         if (p.vc != null) parts.push(`Pisos: <strong>${esc(fmtRent(p.vc))}</strong>${p.mc ? ` · ${esc(fmtEur(p.mc))}/mes` : ""}`);
@@ -7979,6 +8055,36 @@
         return `<strong>Sección censal ${esc(p.c)}</strong><br/>${parts.join("<br/>")}<br/><span style="opacity:.7">Mediana ${esc(String(p.y))} · Ministerio de Vivienda</span>`;
       }
 
+      // ---------- Antigüedad de los edificios (Catastro INSPIRE, año de construcción) ----------
+      const AGE_MIN_ZOOM = 16;
+      const ageColor = (y) => (y ? (AGE_BANDS.find((b) => y < b[0]) || AGE_BANDS[AGE_BANDS.length - 1])[1] : "#94a3b8");
+      const AgeLayer = L.Layer.extend({
+        initialize() { this._opacity = thematicOpacity; this._tiles = new Map(); this._renderer = L.canvas({ pane: "thematicPane", padding: 0.3 }); },
+        onAdd(map) { this._group = L.layerGroup().addTo(map); map.on("moveend", this._update, this); this._update(); },
+        onRemove(map) { map.off("moveend", this._update, this); map.removeLayer(this._group); this._tiles.clear(); },
+        getAttribution() { return "Año de construcción © Dirección General del Catastro"; },
+        setOpacity(o) { this._opacity = o; this._group?.eachLayer((g) => g.setStyle?.({ fillOpacity: o * 0.75, opacity: o })); return this; },
+        _update() {
+          const map = this._map;
+          if (!map) return;
+          if (map.getZoom() < AGE_MIN_ZOOM) { if (state.mode === "data" && !this._warned) { this._warned = true; showToast("Antigüedad de edificios: acércate más al mapa para verla"); } return; }
+          const fetchTile = window.VVPro?._internals?.fetchBuildingsTile || window.VVBuildingsTile;
+          if (!fetchTile) return;
+          const b = map.getBounds(), st = 0.004;
+          for (let la = Math.floor(b.getSouth() / st) * st; la < b.getNorth(); la += st)
+            for (let lo = Math.floor(b.getWest() / st) * st; lo < b.getEast(); lo += st) {
+              const key = `${la.toFixed(3)},${lo.toFixed(3)}`;
+              if (this._tiles.has(key) || this._tiles.size > 60) continue;
+              this._tiles.set(key, "loading");
+              fetchTile(la, lo, la + st, lo + st).then((list) => {
+                if (!this._map) return;
+                const g = L.layerGroup(list.filter((x) => x.pts.length > 2).map((x) => L.polygon(x.pts, { renderer: this._renderer, color: ageColor(x.year), weight: 0.6, opacity: this._opacity, fillColor: ageColor(x.year), fillOpacity: this._opacity * 0.75, interactive: true })
+                  .bindTooltip(`${x.year ? `Construido en ${x.year}` : "Año desconocido"}${x.dwellings ? ` · ${x.dwellings} viviendas` : ""}`, { sticky: true }))).addTo(this._group);
+                this._tiles.set(key, g);
+              }).catch(() => this._tiles.delete(key));
+            }
+        }
+      });
       const RentLayer = L.Layer.extend({
         initialize() {
           this._opacity = thematicOpacity;
@@ -8644,10 +8750,11 @@
       async function listingRiskCheck(item, rcForCee) {
         const { lat, lng } = item;
         const cata = inCatalonia(lat, lng);
-        const [fluv, mar, radon, cte, noise, diba, cee] = await Promise.allSettled([
+        const [fluv, mar, radon, cte, noise, diba, cee, natura] = await Promise.allSettled([
           checkFlood(lat, lng, "fluvial"), checkFlood(lat, lng, "marina"), radonAt(lat, lng), radonCteAt(lat, lng, { ignoreCatastro: true }), noiseAt(lat, lng),
           cata ? checkDiba(lat, lng) : Promise.resolve(null),
-          cata && rcForCee ? fetchCeeCatalonia(rcForCee).then((rows) => ceeLatestList(rows || [], rcForCee)) : Promise.resolve(null)
+          cata && rcForCee ? fetchCeeCatalonia(rcForCee).then((rows) => ceeLatestList(rows || [], rcForCee)) : Promise.resolve(null),
+          checkNatura(lat, lng)
         ]);
         const rows = [];
         const val = (r) => (r.status === "fulfilled" ? r.value : undefined);
@@ -8666,13 +8773,17 @@
         const nz = val(noise);
         if (nz === undefined) rows.push({ k: "noise", label: "Ruido", level: "na", text: "No disponible ahora mismo" });
         else rows.push({ k: "noise", label: "Ruido", level: !nz.length ? "ok" : nz[0].v >= 3 ? "bad" : "warn", text: nz.length ? nz.slice(0, 2).map((h) => `${NOISE_BANDS[h.v]} (${NOISE_SOURCES[h.s]})`).join(" · ") : "Por debajo de 55 dB o fuera del mapa europeo de ruido" });
+        {
+          const d = cata ? val(diba) : null;
+          const n2k = val(natura) ?? d?.natura ?? null;
+          if (n2k === null && !d) rows.push({ k: "prot", label: "Espacios protegidos", level: "na", text: "No disponible ahora mismo" });
+          else {
+            const prot = [...(n2k || []).map((n) => `Red Natura: ${n}`), ...(d ? d.pein.map((n) => `PEIN: ${n}`) : []), ...(d ? d.parcs.map((n) => `Parque: ${n}`) : [])];
+            rows.push({ k: "prot", label: "Espacios protegidos", level: prot.length ? "warn" : "ok", text: prot.length ? prot.slice(0, 2).join(" · ") : "Fuera de la Red Natura 2000" });
+          }
+          if (d?.clas?._value) { const c = d.clas._value; rows.push({ k: "urb", label: "Urbanismo", level: /^SNU/i.test(c) ? "warn" : "ok", text: MUC_CLASES[c] ? `${MUC_CLASES[c]} (${c})` : String(c) }); }
+        }
         if (cata) {
-          const d = val(diba);
-          if (d) {
-            const prot = [...d.natura.map((n) => `Red Natura: ${n}`), ...d.pein.map((n) => `PEIN: ${n}`), ...d.parcs.map((n) => `Parque: ${n}`)];
-            rows.push({ k: "prot", label: "Espacios protegidos", level: prot.length ? "warn" : "ok", text: prot.length ? prot.slice(0, 2).join(" · ") : "Fuera de espacios protegidos" });
-            if (d.clas?._value) { const c = d.clas._value; rows.push({ k: "urb", label: "Urbanismo", level: /^SNU/i.test(c) ? "warn" : "ok", text: MUC_CLASES[c] ? `${MUC_CLASES[c]} (${c})` : String(c) }); }
-          } else rows.push({ k: "prot", label: "Espacios protegidos", level: "na", text: "No disponible ahora mismo" });
           const ce = val(cee);
           if (ce?.length === 1 || (ce?.length && String(rcForCee).length === 20)) {
             const r = ce[0];
@@ -8839,7 +8950,7 @@
       window.VV = {
         state, map: mainMap, get sb() { return sb; }, get user() { return currentUser; },
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
-        catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry,
+        catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry, rentSectionAt: (a, b) => rentSectionAt(a, b), rentaSeccionAt: (a, b) => rentaSeccionAt(a, b), checkNatura: (a, b) => checkNatura(a, b), setThematicLayer: (k, on) => setThematicLayer(k, on),
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
         portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, listingRiskCheck, listingCatastroCheck, listingCostsCheck, catDnprc, catSummarize, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
         showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
@@ -8858,5 +8969,6 @@
   <script src="./inmueble.js"></script>
   <script src="./mercado.js"></script>
   <script src="./comparar.js"></script>
+  <script src="./afinidad.js"></script>
 </body>
 </html>

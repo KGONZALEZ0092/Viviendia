@@ -42,3 +42,15 @@ Actualizar una vez al año (los ayuntamientos aprueban los tipos para el ejercic
 ## Páginas por municipio (buscadores)
 
 `python3 tools/datos/paginas_municipio.py` regenera `zonas/*.html` (una página por municipio con precio propio), `zonas/index.html` y `sitemap.xml` a partir de los archivos de `data/`. Ejecútalo después de actualizar precios, alquiler, renta o IBI. Para que Google las encuentre antes, da de alta la web en Google Search Console y envía `sitemap.xml`.
+
+## Renta por sección censal (`data/renta_secc/PP.json`)
+
+INE, Atlas de Distribución de Renta de los Hogares (operación 353): renta neta media por hogar y por persona de cada sección censal, un archivo por provincia (`{"y": año, "s": {"códigoSección": [hogar, persona]}}`). La web la cruza con la sección del alquiler de referencia del punto.
+
+    python3 tools/datos/renta_secciones.py tools/datos/work/ine
+
+## Actualización automática cada trimestre
+
+`.github/workflows/datos-trimestrales.yml` ejecuta `tools/datos/actualizar.sh` el día 20 de marzo, junio, septiembre y diciembre (y cuando quieras, desde *Actions → Datos trimestrales → Run workflow*). Descarga las tablas del Ministerio y del INE, regenera precios, evolución, mapa de precios, renta por municipio y por sección, y las páginas por municipio, y abre una pull request con los cambios para que la revises antes de publicarlos. `mivau.py` elige solo la hoja del último trimestre publicado.
+
+Para que la acción pueda abrir pull requests: en GitHub, *Settings → Actions → General → Workflow permissions*, marca «Read and write permissions» y «Allow GitHub Actions to create and approve pull requests».

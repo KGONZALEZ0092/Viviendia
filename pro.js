@@ -2143,6 +2143,10 @@
       }
     }
 
+    // La capa «Antigüedad de los edificios» del mapa reutiliza esta lectura
+    if (window.VVPro?._internals) window.VVPro._internals.fetchBuildingsTile = fetchBuildingsTile;
+    else window.VVBuildingsTile = fetchBuildingsTile;
+
     // Parcelas catastrales de la zona (para encontrar solares sin edificar)
     function parseParcels(text, toLatLng) {
       if (/ExceptionReport|ExceptionText/i.test(text) && !/CadastralParcel/.test(text)) {

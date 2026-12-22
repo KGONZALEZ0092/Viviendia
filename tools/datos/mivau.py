@@ -37,7 +37,13 @@ def muni_sheet(name):
         if not m or not cur: continue
         out[(norm(cur),norm(m))]=(m, num(sh.cell_value(r,5)), num(sh.cell_value(r,9)), cur)
     return out
-now=muni_sheet('T2A2026'); prev=muni_sheet('T2A2025')
+# Hoja más reciente (T<trimestre>A<año>) y la del mismo trimestre del año anterior
+sheets=sorted((int(m.group(2)),int(m.group(1)),n) for n in b.sheet_names() for m in [re.match(r'^T(\d)A(\d{4})$',n)] if m)
+yy,qq,last_name=sheets[-1]
+now=muni_sheet(last_name)
+prev=muni_sheet(f'T{qq}A{yy-1}') if f'T{qq}A{yy-1}' in b.sheet_names() else {}
+PERIODO=f"{['1.er','2.º','3.er','4.º'][qq-1]} trimestre de {yy}"
+print('periodo',PERIODO,file=sys.stderr)
 munis=[]
 for k,(m,v,t,p) in now.items():
     if v is None: continue
@@ -45,4 +51,4 @@ for k,(m,v,t,p) in now.items():
     pk=pkeys.get(k[0])
     munis.append({'prov':pk,'provName':p,'name':m,'key':k[1],'v':round(v,1),'yoy':round((v/pv-1)*100,1) if pv else None,'t':int(t) if t else None})
 print('municipios',len(munis),'sin provincia',sorted(set(m['provName'] for m in munis if not m['prov'])),file=sys.stderr)
-json.dump({'nac':nac,'prov':prov,'munis':munis},open('work/mivau.json','w'),ensure_ascii=False)
+json.dump({'periodo':PERIODO,'nac':nac,'prov':prov,'munis':munis},open('work/mivau.json','w'),ensure_ascii=False)
