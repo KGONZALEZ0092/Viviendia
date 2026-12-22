@@ -2771,7 +2771,7 @@
           <span>Opacidad de las capas</span>
           <input type="range" id="rngLayersOpacity" min="20" max="100" step="5" value="70" />
         </label>
-        <div class="layers-hint">Fuentes: IGN, MITECO/IDEE (SNCZI), CSN (radón), Ministerio de Vivienda (valor tasado y alquiler), Agencia Europea de Medio Ambiente (ruido), FEGA (SIGPAC) y Diputació de Barcelona (MUC y espacios protegidos de Cataluña).</div>
+        <div class="layers-hint">Fuentes: IGN, MITECO/IDEE (SNCZI), CSN (radón), Ministerio de Vivienda (valor tasado y alquiler), Agencia Europea de Medio Ambiente (ruido), FEGA (SIGPAC), Ministerio de Vivienda (SIU, urbanismo) y Diputació de Barcelona (MUC y espacios protegidos de Cataluña).</div>
       </div>
     </aside>
 
@@ -2916,10 +2916,10 @@
         <div class="data-extra-block" id="urbanBlock">
           <div class="data-extra-heading">
             <span>Urbanismo</span>
-            <span class="mini-pill-tag" id="urbanBadge">MUC</span>
+            <span class="mini-pill-tag" id="urbanBadge">SIU · MUC</span>
           </div>
           <div class="afecciones-list" id="urbanList">
-            <div class="afeccion-row muted">Clasificación y calificación del suelo (por ahora, provincia de Barcelona).</div>
+            <div class="afeccion-row muted">Clasificación del suelo y planeamiento vigente (toda España; calificación detallada en la provincia de Barcelona).</div>
           </div>
         </div>
 
@@ -7035,6 +7035,7 @@
         { key: "natura", group: "Medio natural (Cataluña)", label: "Red Natura 2000 (detalle)", note: "ZEC y ZEPA", color: "#16a34a", make: () => new ArcGisExportLayer(DIBA_SITAC, "8", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
         { key: "pein", group: "Medio natural (Cataluña)", label: "Espacios PEIN", note: "Plan de espacios de interés natural", color: "#65a30d", make: () => new ArcGisExportLayer(DIBA_SITAC, "7", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
         { key: "parcs", group: "Medio natural (Cataluña)", label: "Parques naturales (Diputació)", note: "Provincia de Barcelona", color: "#15803d", make: () => new ArcGisExportLayer(DIBA_SITAC, "9", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona" }) },
+        { key: "siu_clases", group: "Urbanismo (toda España)", label: "Clasificación del suelo", note: "Sistema de Información Urbana", color: "#d97706", make: () => wmsOverlay("https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer", "OGC_Clases_Suelo", { opacity: 0.6, attribution: "© Ministerio de Vivienda y Agenda Urbana (SIU)" }) },
         { key: "muc_clas", group: "Urbanismo (provincia de Barcelona)", label: "Clasificación del suelo", note: "Mapa Urbanístico de Catalunya", color: "#f59e0b", make: () => new ArcGisExportLayer(DIBA_SITAC, "4", { pane: "thematicPane", maxZoom: 20, attribution: "© Generalitat (MUC) · Diputació de Barcelona" }) },
         { key: "muc_qual", group: "Urbanismo (provincia de Barcelona)", label: "Calificación del suelo", note: "Zonas y sistemas", color: "#f97316", make: () => new ArcGisExportLayer(DIBA_SITAC, "5", { pane: "thematicPane", maxZoom: 20, attribution: "© Generalitat (MUC) · Diputació de Barcelona" }) },
         { key: "antiguedad", group: "Edificios", label: "Antigüedad de los edificios", note: `Año de construcción del Catastro · visible al acercarte · ${AGE_BANDS.map((b) => b[2]).join(", ")}`, color: "#ea580c", make: () => new AgeLayer() },
@@ -7270,6 +7271,32 @@
         };
       }
 
+      // Sistema de Información Urbana (Ministerio de Vivienda): clase de suelo y planeamiento vigente de toda España
+      const SIU_BASE = "https://mapas.fomento.gob.es/arcgis/rest/services/SIU";
+      const SIU_CLASES = {
+        "SUELO URBANO": "Suelo urbano",
+        "SUELO URBANO NO CONSOLIDADO": "Suelo urbano no consolidado",
+        "SUELO URBANIZABLE DELIMITADO O SECTORIZADO": "Suelo urbanizable delimitado (sectorizado)",
+        "SUELO URBANIZABLE NO DELIMITADO O SECTORIZADO": "Suelo urbanizable no delimitado",
+        "SUELO NO URBANIZABLE": "Suelo no urbanizable",
+        "SISTEMAS GENERALES": "Sistemas generales (equipamientos, zonas verdes, infraestructuras)"
+      };
+      async function checkSiu(lat, lng) {
+        const q = (svc) => `${SIU_BASE}/${svc}/MapServer/0/query?geometry=${lng.toFixed(6)},${lat.toFixed(6)}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=*&returnGeometry=false&f=json`;
+        const get = (svc) => fetchJsonCached(q(svc), 25000).then((d) => { if (d?.error) throw new Error(d.error.message || "SIU"); return d.features || []; });
+        const [cl, pl] = await Promise.allSettled([get("CLASES_DE_SUELO"), get("Planeamiento_Vigente")]);
+        if (cl.status !== "fulfilled" && pl.status !== "fulfilled") throw new Error("El SIU no responde");
+        const c = cl.status === "fulfilled" ? cl.value[0]?.attributes : null;
+        const a = pl.status === "fulfilled" ? pl.value[0]?.attributes || {} : {};
+        const f = (k) => a[`GIS_SIU.SIU.plan_mun.${k}`] ?? a[k];
+        const raw = c?.ClaseSuelo ? String(c.ClaseSuelo).toUpperCase() : null;
+        return {
+          clase: raw ? SIU_CLASES[raw] || c.ClaseSuelo : null,
+          noUrb: raw === "SUELO NO URBANIZABLE",
+          rural: c?.NuclRural === "1",
+          plan: f("FiguraVigente") ? { fig: f("FiguraVigente"), year: f("FechaFigura"), muni: f("nombre"), link: f("UrlLink"), linkTxt: f("textolink") } : null
+        };
+      }
       const MUC_CLASES = {
         SUC: "Suelo urbano consolidado",
         SUNC: "Suelo urbano no consolidado",
@@ -7314,7 +7341,7 @@
         state.afecciones = null;
 
         const cat = inCatalonia(lat, lng);
-        const [fluv, mar, sigpac, elev, diba, radon, cteRadon, noise, natura] = await Promise.allSettled([
+        const [fluv, mar, sigpac, elev, diba, radon, cteRadon, noise, natura, siu] = await Promise.allSettled([
           checkFlood(lat, lng, "fluvial"),
           checkFlood(lat, lng, "marina"),
           checkSigpac(lat, lng),
@@ -7323,7 +7350,8 @@
           radonAt(lat, lng),
           radonCteAt(lat, lng),
           noiseAt(lat, lng),
-          checkNatura(lat, lng)
+          checkNatura(lat, lng),
+          checkSiu(lat, lng)
         ]);
         if (stale()) return;
 
@@ -7426,12 +7454,27 @@
 
         // Urbanismo
         let uhtml = "";
+        // Toda España: Sistema de Información Urbana (Ministerio de Vivienda)
+        const sv = siu.status === "fulfilled" ? siu.value : null;
+        const hasMuc = cat && diba.status === "fulfilled" && (diba.value?.clas || diba.value?.qual?.length);
+        if (sv) {
+          if (sv.clase && !hasMuc) {
+            uhtml += afRow("Clasificación", `<strong>${esc(sv.clase)}</strong>${sv.rural ? " · núcleo rural" : ""}`, sv.noUrb ? "warn" : "");
+            summary.urban.push(["Clasificación", sv.clase]);
+          }
+          if (sv.plan) {
+            const pl = `${sv.plan.fig}${sv.plan.year ? ` (${sv.plan.year})` : ""}`;
+            uhtml += afRow("Planeamiento vigente", `${esc(pl)}${sv.plan.muni ? ` · ${esc(sv.plan.muni)}` : ""}${/^https:\/\//.test(sv.plan.link || "") ? `<br><a href="${esc(sv.plan.link)}" target="_blank" rel="noopener">${esc(sv.plan.linkTxt || "Visor de planeamiento")} ↗</a>` : ""}`);
+            summary.urban.push(["Planeamiento vigente", pl]);
+          }
+          if (!sv.clase && !sv.plan) uhtml += `<div class="afeccion-row muted">El Sistema de Información Urbana no tiene datos de este punto.</div>`;
+        } else if (!cat) uhtml += afRow("Planeamiento", na, "na");
         if (!cat) {
-          uhtml = `<div class="afeccion-row muted">De momento el planeamiento solo está integrado para la provincia de Barcelona. Consulta el visor urbanístico de tu ayuntamiento o comunidad autónoma.</div>`;
+          if (sv) uhtml += `<div class="afeccion-row muted">Fuente: Sistema de Información Urbana (Ministerio de Vivienda), síntesis del planeamiento de cada municipio. La calificación detallada (usos, alturas, edificabilidad) está en el visor de la comunidad o del ayuntamiento.</div>`;
         } else if (diba.status !== "fulfilled") {
-          uhtml = afRow("Planeamiento", na, "na");
+          if (!sv) uhtml = afRow("Planeamiento", na, "na");
         } else if (!diba.value?.clas && !diba.value?.qual.length) {
-          uhtml = `<div class="afeccion-row muted">El Mapa Urbanístico de Catalunya solo está integrado aquí para la provincia de Barcelona. Consúltalo en el <a href="https://dtes.gencat.cat/muc-visor/AppJava/home.do" target="_blank" rel="noopener">visor del MUC ↗</a>.</div>`;
+          uhtml += `<div class="afeccion-row muted">La calificación detallada del Mapa Urbanístico de Catalunya solo está integrada aquí para la provincia de Barcelona. Consúltala en el <a href="https://dtes.gencat.cat/muc-visor/AppJava/home.do" target="_blank" rel="noopener">visor del MUC ↗</a>.</div>`;
         } else {
           const c = diba.value.clas;
           if (c) {
@@ -8763,11 +8806,12 @@
       async function listingRiskCheck(item, rcForCee) {
         const { lat, lng } = item;
         const cata = inCatalonia(lat, lng);
-        const [fluv, mar, radon, cte, noise, diba, cee, natura] = await Promise.allSettled([
+        const [fluv, mar, radon, cte, noise, diba, cee, natura, siu] = await Promise.allSettled([
           checkFlood(lat, lng, "fluvial"), checkFlood(lat, lng, "marina"), radonAt(lat, lng), radonCteAt(lat, lng, { ignoreCatastro: true }), noiseAt(lat, lng),
           cata ? checkDiba(lat, lng) : Promise.resolve(null),
           cata && rcForCee ? fetchCeeCatalonia(rcForCee).then((rows) => ceeLatestList(rows || [], rcForCee)) : Promise.resolve(null),
-          checkNatura(lat, lng)
+          checkNatura(lat, lng),
+          checkSiu(lat, lng)
         ]);
         const rows = [];
         const val = (r) => (r.status === "fulfilled" ? r.value : undefined);
@@ -8795,6 +8839,7 @@
             rows.push({ k: "prot", label: "Espacios protegidos", level: prot.length ? "warn" : "ok", text: prot.length ? prot.slice(0, 2).join(" · ") : "Fuera de la Red Natura 2000" });
           }
           if (d?.clas?._value) { const c = d.clas._value; rows.push({ k: "urb", label: "Urbanismo", level: /^SNU/i.test(c) ? "warn" : "ok", text: MUC_CLASES[c] ? `${MUC_CLASES[c]} (${c})` : String(c) }); }
+          else { const sv = val(siu); if (sv?.clase) rows.push({ k: "urb", label: "Urbanismo", level: sv.noUrb ? "warn" : "ok", text: `${sv.clase}${sv.plan ? ` · ${sv.plan.fig}${sv.plan.year ? ` (${sv.plan.year})` : ""}` : ""}` }); }
         }
         if (cata) {
           const ce = val(cee);
@@ -8965,7 +9010,7 @@
         esc, fmtInt, fmtEur, fmtDec, fmtPct, showToast, fetchJsonCached, DATA_BASE, CAT_FACHADA_URL, CAT_INSPIRE_BASE, CAT_JSON_BASE,
         catFetch, parseXml, xmlAll, xmlFirst, ceeReportHtml, inCatalonia, zoneCodes, pointInGeometry, rentSectionAt: (a, b) => rentSectionAt(a, b), rentaSeccionAt: (a, b) => rentaSeccionAt(a, b), checkNatura: (a, b) => checkNatura(a, b), setThematicLayer: (k, on) => setThematicLayer(k, on),
         inspectPointData, getAllListings, setDataPopupVisible, setAppMode: (m) => setAppMode(m), openLogin: (m) => openLoginModal(m),
-        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, listingRiskCheck, listingCatastroCheck, listingCostsCheck, catDnprc, catSummarize, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
+        portalState, listingMatchesSearch, pointInPoly, analyzeListing, listingPriceCheck, ibiEstimate, iteStatus, checkSiu, listingRiskCheck, listingCatastroCheck, listingCostsCheck, catDnprc, catSummarize, renderPins: () => renderMapPropertyPins(), openListing: (id) => openListingDetail(id), formatPrice,
         showSearch: () => { if (!state.searchExpanded) { setSearchMapMode(true); mainMap.invalidateSize({ animate: false, pan: false }); } },
         txt: (id) => document.getElementById(id)?.textContent?.trim() || "—"
       };
