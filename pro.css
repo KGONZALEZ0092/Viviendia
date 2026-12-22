@@ -446,3 +446,7 @@ body.drawing-zone .portal-results { pointer-events: none; opacity: 0.55; }
 .hx-pr { margin-top: 4px; }
 .hx-pr span { font-weight: 700; color: var(--tx-1, inherit); }
 .hx-card .hx-note { margin-top: 4px; font-size: .68rem; }
+/* Informe de mercado */
+.mk-secs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; margin-top: 4px; font-weight: 400; }
+.mk-secs label, .mk-chk { display: flex; gap: 6px; align-items: center; font-size: .82rem; }
+.mk-chk { margin: 8px 0; }

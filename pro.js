@@ -847,6 +847,7 @@
     const P = { VV, CFG, $, $$, LS, num, eur, eurM2, pctTxt, uid, norm, today, debounce, distKm, median, openModal, closeModal, head,
       currentPlan, requirePro, PLAN_NAMES, Store, storageNote, useRemote, checkMissing, loadRemoteProfile, saveAgent, getAgent: () => agent,
       comparables, openReport, openCalculators, DOCS, getSubscription: () => subscription, startTrial, trialAvailable, valuation, getRc, sameSpot, VV_LOGO_SVG, printInWindow, VV_GREEN, VV_SITE };
+    window.VVPro._p = P;
     window.__vvProPart2?.(P);
     window.__vvProPart3?.(P);
     window.__vvProPart4?.(P);
@@ -1960,6 +1961,8 @@
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="export">Exportar</button><button type="button" class="pro-btn sm ghost" data-t="import">Importar</button></div></div>
         <div class="of-item"><div class="of-item-title">📊 Demanda e índice Viviendia</div><div class="of-item-meta">Dónde buscan los compradores y con qué presupuesto, y el precio real de oferta, las rebajas y los días publicados por municipio.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="demand">Abrir</button></div></div>
+        <div class="of-item"><div class="of-item-title">📰 Informe de mercado mensual</div><div class="of-item-meta">Un informe de la zona con tu marca para enviar a clientes y propietarios: precio, evolución, alquiler, rentabilidad, municipios cercanos y la actividad en Viviendia.</div>
+          <div class="of-item-actions"><button type="button" class="pro-btn sm" data-t="market">Crear informe</button></div></div>
         <div class="of-item"><div class="of-item-title">🪪 Revisar documentos</div><div class="of-item-meta">Solo para el equipo de Viviendia: notas simples, certificados e ITE aportados por los anunciantes.</div>
           <div class="of-item-actions"><button type="button" class="pro-btn sm ghost" data-t="docs">Abrir</button></div></div>
         <div class="of-item"><div class="of-item-title">🧮 Calculadoras</div><div class="of-item-meta">Gastos de compraventa por comunidad, cuota de hipoteca y rentabilidad.</div>
@@ -1971,6 +1974,7 @@
         else if (b.dataset.t === "shares") window.VVPro.openSharedList();
         else if (b.dataset.t === "demand") window.VVInmueble?.openDemand();
         else if (b.dataset.t === "docs") window.VVInmueble?.openReview();
+        else if (b.dataset.t === "market") window.VVMarket?.open();
         else if (b.dataset.t === "export" || b.dataset.t === "import") window.VVPro.openExport({ tab: b.dataset.t === "import" ? "imp" : "exp" });
         else window.VVPro.openCalculators();
       }));
