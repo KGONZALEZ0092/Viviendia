@@ -54,14 +54,6 @@
       const wk = days.filter(([d]) => daysAgo(d) < 7).reduce((a, [, n]) => a + n, 0);
       return { created_at: item.createdAt || null, views_total: total, views_7d: wk, views_by_day: days, contacts: null, prices: item.createdAt ? [[item.createdAt, item.price]] : [], remote: false };
     }
-    function sparkline(byDay) {
-      const map = new Map(byDay.map(([d, n]) => [String(d).slice(0, 10), +n]));
-      const days = [];
-      for (let i = 29; i >= 0; i--) { const d = new Date(Date.now() - i * dayMs).toISOString().slice(0, 10); days.push(map.get(d) || 0); }
-      const max = Math.max(1, ...days);
-      const w = 4, gap = 1.5, h = 26;
-      return `<svg class="hx-spark" viewBox="0 0 ${days.length * (w + gap)} ${h}" role="img" aria-label="Visitas de los últimos 30 días">${days.map((n, i) => `<rect x="${i * (w + gap)}" y="${h - Math.max(1, (n / max) * h)}" width="${w}" height="${Math.max(1, (n / max) * h)}" rx="1"><title>${n} visitas</title></rect>`).join("")}</svg>`;
-    }
     function priceTimeline(prices, op) {
       if (!prices || prices.length < 2) return "";
       const unit = op === "alquilar" ? " €/mes" : " €";
@@ -78,23 +70,28 @@
     async function mountHistory(item, box) {
       const card = document.createElement("section");
       card.className = "hx-card";
-      card.innerHTML = `<div class="hx-head"><b>📈 Historial del anuncio</b></div><div class="hx-body">Cargando…</div>`;
-      const anchor = box.querySelector(".an-card") || box.querySelector("p");
-      (anchor || box.lastElementChild).insertAdjacentElement(anchor ? "beforebegin" : "afterend", card);
+      card.innerHTML = `<div class="hx-body">📈 Historial del anuncio · cargando…</div>`;
+      box.appendChild(card); // abajo del todo del anuncio
       await trackView(item);
       const h = await getHistory(item).catch(() => null);
       if (!card.isConnected) return;
       if (!h) { $(".hx-body", card).textContent = "No disponible ahora mismo"; return; }
       const d = h.created_at ? daysAgo(h.created_at) : null;
-      const stats = [
-        ["📅", d != null ? `${fmtInt(d)} ${d === 1 ? "día" : "días"}` : "—", d != null ? `publicado el ${fmtDate(h.created_at)}` : "días publicado (en anuncios reales)"],
-        ["👁", fmtInt(+h.views_total || 0), `visitas${+h.views_7d ? ` · ${fmtInt(+h.views_7d)} esta semana` : ""}`],
-        ["💬", h.contacts == null ? "—" : fmtInt(+h.contacts), h.contacts == null ? "contactos (solo en anuncios reales)" : `${+h.contacts === 1 ? "persona ha" : "personas han"} contactado`]
+      const views = +h.views_total || 0, wk = +h.views_7d || 0;
+      const bits = [
+        `📅 ${d != null ? `Publicado ${daysTxt(d)}` : "Fecha de publicación: —"}`,
+        `👁 ${fmtInt(views)} ${views === 1 ? "visita" : "visitas"}${wk && wk !== views ? ` (${fmtInt(wk)} esta semana)` : ""}`,
+        `💬 ${h.contacts == null ? "—" : fmtInt(+h.contacts)} ${+h.contacts === 1 ? "contacto" : "contactos"}`
       ];
-      $(".hx-body", card).innerHTML = `<div class="hx-stats">${stats.map(([ic, n, t]) => `<div><span>${ic}</span><b>${esc(n)}</b><small>${esc(t)}</small></div>`).join("")}</div>
-        ${(h.views_by_day || []).length ? `<div class="hx-sub">Visitas de los últimos 30 días</div>${sparkline(h.views_by_day)}` : ""}
-        ${priceTimeline(h.prices, item.op)}
-        ${h.remote ? "" : `<div class="hx-note">${item.demo ? "Anuncio de ejemplo: " : ""}las visitas son las de este navegador; en los anuncios publicados en Viviendia se cuentan todas.</div>`}`;
+      const pr = (h.prices || []).map(([dt, p]) => [dt, +p]);
+      let prTxt = "";
+      if (pr.length > 1) {
+        const tot = ((pr[pr.length - 1][1] - pr[0][1]) / pr[0][1]) * 100;
+        const unit = item.op === "alquilar" ? " €/mes" : " €";
+        prTxt = `<div class="hx-pr">💶 ${tot < 0 ? `Ha bajado ${esc(pct(tot).replace("-", ""))}` : tot > 0 ? `Ha subido ${esc(pct(tot))}` : "Sin cambios de precio"}: ${pr.map(([dt, p]) => `<span title="${esc(fmtDate(dt))}">${esc(fmtInt(Math.round(p)))}${unit}</span>`).join(" → ")}</div>`;
+      }
+      $(".hx-body", card).innerHTML = `<div class="hx-line"><b>📈 Historial</b>${bits.map((t) => `<span>${esc(t)}</span>`).join("")}</div>${prTxt}
+        ${h.remote ? "" : `<div class="hx-note">${item.demo ? "Anuncio de ejemplo: " : ""}visitas de este navegador; en los anuncios reales se cuentan todas.</div>`}`;
     }
 
     // =====================================================================

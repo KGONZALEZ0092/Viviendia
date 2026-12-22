@@ -439,3 +439,10 @@ body.drawing-zone .portal-results { pointer-events: none; opacity: 0.55; }
 .ix-wrap { overflow-x: auto; }
 .pro-table.ix td.hi { color: #dc2626; font-weight: 700; }
 .pro-table.ix td.lo { color: #16a34a; font-weight: 700; }
+/* Historial compacto, al final del anuncio */
+.hx-card { padding: 8px 10px; margin: 14px 0 4px; font-size: .76rem; }
+.hx-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.hx-line b { color: var(--tx-1, inherit); font-size: .8rem; }
+.hx-pr { margin-top: 4px; }
+.hx-pr span { font-weight: 700; color: var(--tx-1, inherit); }
+.hx-card .hx-note { margin-top: 4px; font-size: .68rem; }
