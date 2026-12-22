@@ -21,15 +21,16 @@
   const qs = new URLSearchParams(location.search);
   // ?t= aviso de un agente a su comprador · ?s= aviso de una búsqueda guardada en el portal
   const isSearch = qs.has("s");
-  const t = qs.get(isSearch ? "s" : "t") || "";
+  const isWatch = qs.has("w");
+  const t = qs.get(isWatch ? "w" : isSearch ? "s" : "t") || "";
   const CFG = window.VIVIENDIA_CONFIG || {};
   if (!/^[0-9a-f-]{36}$/i.test(t)) { msg.textContent = "El enlace de baja no es válido. Copia el enlace completo del email."; return; }
   try {
     const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false } });
-    const { data, error } = await sb.rpc(isSearch ? "unsubscribe_saved_search" : "unsubscribe_buyer_alerts", { p_token: t });
+    const { data, error } = await sb.rpc(isWatch ? "unsubscribe_price_watch" : isSearch ? "unsubscribe_saved_search" : "unsubscribe_buyer_alerts", { p_token: t });
     if (error) throw error;
     msg.innerHTML = data
-      ? (isSearch ? "✓ <strong>Te has dado de baja.</strong> No recibirás más emails de esta búsqueda guardada. Puedes volver a activarlos en Viviendia, en «🔔 Guardar búsqueda»."
+      ? (isWatch ? "✓ <strong>Hecho.</strong> Ya no te avisaremos de las bajadas de precio de este anuncio." : isSearch ? "✓ <strong>Te has dado de baja.</strong> No recibirás más emails de esta búsqueda guardada. Puedes volver a activarlos en Viviendia, en «🔔 Guardar búsqueda»."
         : "✓ <strong>Te has dado de baja.</strong> No recibirás más avisos de inmuebles por email. Si cambias de idea, pídeselo a tu agente.")
       : "No hemos encontrado esta suscripción. Puede que ya te hubieras dado de baja.";
   } catch (_) {

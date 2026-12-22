@@ -1,6 +1,7 @@
 // Viviendia · Avisos por email
 // 1) Compradores de los agentes que han aceptado recibir avisos (crm_buyers).
 // 2) Búsquedas guardadas en el portal con el aviso por email activado (saved_searches).
+// 3) Anuncios seguidos que han bajado de precio (price_watches).
 // Busca los anuncios publicados desde el último aviso y envía un email con los que encajan.
 // Se ejecuta programada (ver AVISOS.md). Secretos (Supabase → Edge Functions → Secrets):
 //   RESEND_API_KEY   clave de Resend (https://resend.com)
@@ -119,7 +120,9 @@ Deno.serve(async (req) => {
   // Las búsquedas guardadas son opcionales: si la tabla aún no existe, se siguen enviando los avisos de compradores
   const { data: searches } = await sb.from("saved_searches")
     .select("id, user_id, name, op, type, created_at, filters, polygon, bbox, last_alert_at, unsub_token").eq("alert_email", true);
-  if (!buyers?.length && !searches?.length) return Response.json({ buyers: 0, searches: 0, sent: 0 });
+  const { data: watches } = await sb.from("price_watches")
+    .select("id, user_id, listing_id, price_at, notified_price, unsub_token").eq("alert_email", true).limit(5000);
+  if (!buyers?.length && !searches?.length && !watches?.length) return Response.json({ buyers: 0, searches: 0, watches: 0, sent: 0 });
 
   const day = new Date(Date.now() - 86400000).toISOString();
   const since = [...(buyers || []).map((b) => b.last_alert_at || b.alert_consent_at || day), ...(searches || []).map((s) => s.last_alert_at || s.created_at || day)]
@@ -188,5 +191,48 @@ Deno.serve(async (req) => {
     await sb.from("saved_searches").update({ last_alert_at: now }).eq("id", s.id);
     result.push({ search: s.id, sent: list.length });
   }
-  return Response.json({ buyers: buyers?.length || 0, searches: searches?.length || 0, listings: listings?.length || 0, result });
+  // Bajadas de precio de anuncios seguidos: un email por usuario con todas sus bajadas
+  if (watches?.length) {
+    const ids = [...new Set(watches.map((w) => w.listing_id))];
+    const { data: cur } = await sb.from("listings").select("id, op, title, city, display_address, price, area, rooms, photos, status").in("id", ids);
+    const byId = new Map((cur || []).map((l) => [l.id, l]));
+    const perUser = new Map<string, Array<{ w: typeof watches[number]; l: Record<string, any>; was: number }>>();
+    for (const w of watches) {
+      const l = byId.get(w.listing_id);
+      if (!l || l.status !== "published") continue;
+      const was = Number(w.notified_price || w.price_at);
+      if (!(Number(l.price) > 0 && Number(l.price) < was)) continue;
+      perUser.set(w.user_id, [...(perUser.get(w.user_id) || []), { w, l, was }]);
+    }
+    for (const [uid, drops] of perUser) {
+      const { data: u } = await sb.auth.admin.getUserById(uid);
+      const email = u?.user?.email || "";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) continue;
+      if (dry) { result.push({ watch_user: uid, would_send: drops.length }); continue; }
+      const unsub = `${site}baja.html?w=${encodeURIComponent(drops[0].w.unsub_token)}`;
+      const rows = drops.slice(0, MAX_PER_EMAIL).map(({ l, was }) => {
+        const url = `${site}?anuncio=${encodeURIComponent(l.id)}`;
+        const pct = Math.round(((was - l.price) / was) * 1000) / 10;
+        return `<tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;"><a href="${esc(url)}" style="color:#0f172a;font-weight:700;text-decoration:none;font-size:15px;">${esc(l.title)}</a><br>
+          <span style="color:#94a3b8;text-decoration:line-through;">${fmt(was)} €</span> → <span style="color:#15803d;font-weight:800;font-size:17px;">${fmt(l.price)} €${l.op === "alquilar" ? "/mes" : ""}</span>
+          <span style="color:#15803d;font-weight:700;"> (−${String(pct).replace(".", ",")} %)</span><br><span style="color:#64748b;font-size:13px;">${esc(l.city || l.display_address || "")}</span></td></tr>`;
+      }).join("");
+      const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;"><table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 10px;">
+        <table width="100%" style="max-width:600px;background:#fff;border-radius:12px;" cellpadding="0" cellspacing="0">
+        <tr><td style="padding:18px 22px;border-bottom:3px solid #15803d;font-size:18px;font-weight:800;color:#15803d;">Viviendia</td></tr>
+        <tr><td style="padding:18px 22px;color:#0f172a;font-size:15px;">📉 ${drops.length === 1 ? "Un anuncio que sigues ha bajado de precio" : `${drops.length} anuncios que sigues han bajado de precio`}:
+        <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;">${rows}</table></td></tr>
+        <tr><td style="padding:12px 22px;color:#94a3b8;font-size:11px;">Recibes este email porque pulsaste «🔔 Avisarme si baja» en Viviendia. <a href="${esc(unsub)}" style="color:#64748b;">Dejar de seguir este anuncio</a> · <a href="${esc(site)}privacidad.html" style="color:#64748b;">Privacidad</a></td></tr>
+        </table></td></tr></table></body></html>`;
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: env("ALERT_FROM"), to: [email], subject: drops.length === 1 ? `📉 Ha bajado de precio: ${drops[0].l.title}` : `📉 ${drops.length} anuncios que sigues han bajado de precio`, html, headers: { "List-Unsubscribe": `<${unsub}>` } })
+      });
+      if (!res.ok) { result.push({ watch_user: uid, error: `${res.status} ${await res.text()}`.slice(0, 300) }); continue; }
+      for (const { w, l } of drops) await sb.from("price_watches").update({ notified_price: l.price }).eq("id", w.id);
+      result.push({ watch_user: uid, sent: drops.length });
+    }
+  }
+  return Response.json({ buyers: buyers?.length || 0, searches: searches?.length || 0, watches: watches?.length || 0, listings: listings?.length || 0, result });
 });

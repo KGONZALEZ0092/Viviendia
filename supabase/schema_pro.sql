@@ -793,3 +793,51 @@ returns jsonb language sql stable security definer set search_path = public as $
   from listings l where l.id = any (p_ids[1:500]) and l.status = 'published';
 $$;
 grant execute on function public.listings_stats(uuid[]) to anon, authenticated;
+
+-- =====================================================================
+-- 16. AVISOS DE BAJADA DE PRECIO DE CUALQUIER ANUNCIO
+-- El usuario sigue un anuncio; la función buyer-alerts le envía un email si baja de precio.
+-- =====================================================================
+create table if not exists public.price_watches (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  listing_id uuid not null references public.listings (id) on delete cascade,
+  price_at numeric not null check (price_at > 0),
+  notified_price numeric,
+  alert_email boolean not null default true,
+  unsub_token uuid not null default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  unique (user_id, listing_id)
+);
+alter table public.price_watches enable row level security;
+drop policy if exists "price_watches propias" on public.price_watches;
+create policy "price_watches propias" on public.price_watches for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.price_watches from anon;
+grant select, insert, update, delete on public.price_watches to authenticated;
+create index if not exists price_watches_listing on public.price_watches (listing_id);
+
+create or replace function public.price_watches_guard() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    new.user_id := auth.uid();
+    new.notified_price := null;
+    if (select count(*) from price_watches where user_id = auth.uid()) >= 200 then
+      raise exception 'Has llegado al máximo de 200 anuncios seguidos';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists price_watches_guard on public.price_watches;
+create trigger price_watches_guard before insert on public.price_watches for each row execute function public.price_watches_guard();
+
+create or replace function public.unsubscribe_price_watch(p_token uuid)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n integer;
+begin
+  update price_watches set alert_email = false where unsub_token = p_token and alert_email;
+  get diagnostics n = row_count;
+  return n > 0 or exists (select 1 from price_watches where unsub_token = p_token);
+end $$;
+revoke all on function public.unsubscribe_price_watch(uuid) from public;
+grant execute on function public.unsubscribe_price_watch(uuid) to anon, authenticated;

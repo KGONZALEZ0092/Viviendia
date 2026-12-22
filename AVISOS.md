@@ -63,3 +63,7 @@ En `config.js` pon `alertsEnabled: true`. Así desaparece la nota que dice que l
 - El agente es el responsable de los datos de sus compradores y debe tener su permiso para enviarle avisos. La web guarda la fecha en que se activó (`alert_consent_at`).
 - Al pulsar «Darme de baja», los avisos de ese comprador se desactivan al momento.
 - Resend aparece como encargado del tratamiento en `privacidad.html`.
+
+## Avisos de bajada de precio
+
+Cualquier usuario con sesión puede pulsar «🔔 Avisarme si baja» en un anuncio. La misma función `buyer-alerts` comprueba cada día los anuncios seguidos (tabla `price_watches`) y envía un email con los que han bajado. El enlace de baja del email (`baja.html?w=…`) deja de seguir ese anuncio. Vuelve a ejecutar `supabase/schema_pro.sql` y a publicar la función para activarlo. Sin sesión, el aviso aparece en la propia web al volver a entrar.

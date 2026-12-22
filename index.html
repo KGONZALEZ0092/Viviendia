@@ -4528,6 +4528,7 @@
         sb.auth.onAuthStateChange((event, session) => {
           const wasSignedIn = Boolean(currentUser);
           currentUser = session?.user || null;
+          if (wasSignedIn !== Boolean(currentUser)) setTimeout(() => document.dispatchEvent(new CustomEvent("vv:auth", { detail: { user: currentUser } })), 0);
           if (event === "SIGNED_IN" && !wasSignedIn && currentUser) {
             showToast(`Sesión iniciada: ${currentUser.email}`);
           }
@@ -8856,5 +8857,6 @@
   <script src="./portal.js"></script>
   <script src="./inmueble.js"></script>
   <script src="./mercado.js"></script>
+  <script src="./comparar.js"></script>
 </body>
 </html>

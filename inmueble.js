@@ -35,7 +35,7 @@
       const key = `vv_viewed_${item.id}`;
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, "1");
-      if (remote(item)) { await VV.sb.rpc("track_listing_view", { p_listing: item.id }).catch(() => {}); return; }
+      if (remote(item)) { await Promise.resolve(VV.sb.rpc("track_listing_view", { p_listing: item.id })).catch(() => {}); return; }
       const all = LS.get(LOCAL_VIEWS, {});
       const today = new Date().toISOString().slice(0, 10);
       const r = all[item.id] || { first: today, days: {} };
@@ -109,7 +109,7 @@
     async function verifiedRcs(rcs) {
       const need = [...new Set(rcs.map(rc14).filter((r) => r.length === 14 && !verifiedCache.has(r)))];
       if (need.length && VV.sb) {
-        const { data } = await VV.sb.rpc("property_docs_verified", { p_rcs: need }).catch(() => ({ data: null }));
+        const { data } = await Promise.resolve(VV.sb.rpc("property_docs_verified", { p_rcs: need })).catch(() => ({ data: null }));
         need.forEach((r) => verifiedCache.set(r, (data || []).includes(r)));
       }
       return new Set(rcs.map(rc14).filter((r) => verifiedCache.get(r)));
@@ -275,7 +275,7 @@
     async function openReview() {
       const U = ui();
       if (!VV.sb || !VV.user) { showToast("Inicia sesión con una cuenta del equipo de Viviendia"); return; }
-      const { data: isAdmin } = await VV.sb.rpc("is_vv_admin").catch(() => ({ data: false }));
+      const { data: isAdmin } = await Promise.resolve(VV.sb.rpc("is_vv_admin")).catch(() => ({ data: false }));
       if (!isAdmin) {
         U.openModal(`${U.head("🪪 Revisar documentos", "Solo para el equipo de Viviendia")}<div class="pro-body"><div class="pro-card"><p style="margin:0">Tu cuenta no es revisora. Para nombrar revisora una cuenta, ejecuta en el SQL Editor de Supabase:</p><pre class="pp-pre">insert into public.vv_admins (user_id)
 select id from auth.users where email = 'TU_EMAIL';</pre></div></div>`);

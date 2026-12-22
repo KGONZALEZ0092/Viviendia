@@ -66,7 +66,7 @@
       let cuts = null;
       const ids = sale.filter((it) => VV.sb && /^[0-9a-f-]{36}$/i.test(it.id)).map((it) => it.id);
       if (ids.length) {
-        const { data } = await VV.sb.from("listing_price_history").select("listing_id, price, changed_at").in("listing_id", ids).order("changed_at").catch(() => ({ data: null }));
+        const { data } = await Promise.resolve(VV.sb.from("listing_price_history").select("listing_id, price, changed_at").in("listing_id", ids).order("changed_at")).catch(() => ({ data: null }));
         if (data) { const by = {}; data.forEach((r) => (by[r.listing_id] = by[r.listing_id] || []).push(+r.price)); const c = Object.values(by).filter((a) => a.length > 1 && a[a.length - 1] < a[0]); cuts = { n: c.length, of: ids.length, med: median(c.map((a) => (a[a.length - 1] / a[0] - 1) * 100)) }; }
       }
       return {
