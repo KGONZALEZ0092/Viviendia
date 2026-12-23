@@ -5202,6 +5202,7 @@
         const cat = state.catastro;
         const rc = (state.rc || "").trim();
         setTimeout(updateCeeInline, 0);
+        window.dispatchEvent(new CustomEvent("vv:parcel"));
 
         if (pubRc) {
           pubRc.textContent = rc || "Pincha una parcela en el mapa";
@@ -9142,6 +9143,7 @@
   <script src="./pro.js"></script>
   <script src="./popups.js"></script>
   <script src="./vista3d.js"></script>
+  <script src="./mapa-plus.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>
   <script src="./inmueble.js"></script>
