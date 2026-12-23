@@ -1343,25 +1343,35 @@
       white-space: nowrap;
     }
 
+    /* Referencia catastral: mismo lila que el título «Viviendia Data» */
+    body.mode-data .rc-link-green { color: var(--accent-light); }
+
     .rc-link-green:hover {
       text-decoration: underline;
     }
 
+    /* Copiar y Pasaporte: blanco y negro (blanco en tema noche, negro en tema día) */
     .btn-copy-rc {
       font-family: inherit;
-      background: #14532d;
-      border: 1px solid #22c55e;
-      color: #f0fdf4;
+      background: transparent;
+      border: 1.5px solid var(--vi-color, #0b0f14);
+      color: var(--vi-color, #0b0f14);
       border-radius: 10px;
       padding: 7px 12px;
       font-size: 0.8rem;
       font-weight: 800;
       cursor: pointer;
       flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background .15s, box-shadow .15s;
     }
-
-    .btn-copy-rc:hover { background: #166534; }
-    .btn-copy-rc.copied { background: #15803d; border-color: #4ade80; }
+    .btn-copy-rc:hover { background: color-mix(in srgb, var(--vi-color, #0b0f14) 10%, transparent); box-shadow: 0 0 8px color-mix(in srgb, var(--vi-color, #0b0f14) 35%, transparent); }
+    .btn-copy-rc.copied { background: color-mix(in srgb, var(--vi-color, #0b0f14) 14%, transparent); }
+    .btn-copy-rc.btn-icon-only { width: 38px; height: 38px; padding: 0; }
+    .btn-copy-rc.btn-icon-only .vi { width: 1.35em; height: 1.35em; vertical-align: 0; }
 
     .info-banner {
       border-radius: 12px;
@@ -2805,7 +2815,7 @@
             >
               Pincha en el mapa
             </a>
-            <button type="button" class="btn-copy-rc" id="btnCopyRc" aria-label="Copiar referencia catastral">📋 Copiar</button>
+            <button type="button" class="btn-copy-rc btn-icon-only" id="btnCopyRc" aria-label="Copiar referencia catastral" title="Copiar referencia catastral">📋</button>
             <button type="button" class="btn-copy-rc" id="btnPassport" aria-label="Pasaporte del inmueble" title="Pasaporte del inmueble: documentación, riesgos, IBI e historial">🪪 Pasaporte</button>
           </div>
         </div>
@@ -2942,38 +2952,6 @@
           <div class="afecciones-list" id="ibiList">
             <div class="afeccion-row muted">Pincha en el mapa para calcular el IBI y ver si el edificio necesita la ITE.</div>
           </div>
-        </div>
-
-        <div class="info-banner banner-vrc">
-          <div class="banner-header">
-            <span class="vrc-singleline-label" id="vrcTitleLine">Valor Referencia (2026)</span>
-            <a
-              id="linkVrcSede"
-              class="vrc-sede-link"
-              href="https://www.sedecatastro.gob.es/Accesos/SECAccDNI.aspx?Dest=3&ejercicio=2026"
-              target="_blank"
-              rel="noopener"
-            >
-              Sede Catastro ↗
-            </a>
-          </div>
-          <div class="banner-body" id="pubVrcText">Consulta oficial con Certificado / Cl@ve para el ejercicio 2026</div>
-        </div>
-
-        <div class="info-banner banner-radon">
-          <div class="banner-header">
-            <span class="banner-title">Potencial de Radón (CTE DB HS-6 · CSN)</span>
-            <a
-              id="linkRadonCsn"
-              class="banner-link"
-              href="https://www.csn.es/mapa-del-potencial-de-radon-en-espana"
-              target="_blank"
-              rel="noopener"
-            >
-              Mapa CSN ↗
-            </a>
-          </div>
-          <div class="banner-body" id="pubRadonText">Verificar nivel municipal (Zona I / Zona II) en mapa oficial CSN</div>
         </div>
 
         <div class="data-extra-block">
@@ -5170,8 +5148,6 @@
       // =====================================================================
       // 7. LÓGICA VIVIENDIA DATA (CATASTRO, ENTORNO/SERVICIOS, DISTANCIAS Y VALORACIÓN)
       // =====================================================================
-      const vrcTitleLine = document.getElementById("vrcTitleLine");
-      if (vrcTitleLine) vrcTitleLine.textContent = `Valor Referencia (${CURRENT_YEAR})`;
 
       function setDataPopupVisible(visible) {
         const box = document.getElementById("leftPublicBox");
@@ -5191,21 +5167,12 @@
 
       function syncDataExternalLinks() {
         const pubRc = document.getElementById("pubRc");
-        const linkVrcSede = document.getElementById("linkVrcSede");
-        const linkRadonCsn = document.getElementById("linkRadonCsn");
         const cat = state.catastro;
         const rc = (state.rc || "").trim();
 
         if (pubRc) {
           pubRc.textContent = rc || "Pincha una parcela en el mapa";
           pubRc.href = cat ? catSedeUrl(cat, rc) : "https://www1.sedecatastro.gob.es/CYCBienInmueble/OVCConCiud.aspx";
-        }
-        if (linkVrcSede) {
-          linkVrcSede.href = `https://www.sedecatastro.gob.es/Accesos/SECAccDNI.aspx?Dest=3&ejercicio=${CURRENT_YEAR}`
-            + (cat && rc ? `&RefC=${encodeURIComponent(rc)}&del=${encodeURIComponent(cat.del)}&mun=${encodeURIComponent(cat.mun)}` : "");
-        }
-        if (linkRadonCsn) {
-          linkRadonCsn.href = "https://www.csn.es/mapa-del-potencial-de-radon-en-espana";
         }
       }
 
@@ -6350,7 +6317,7 @@
           if (btn) {
             const old = btn.dataset.label || btn.innerHTML;
             btn.dataset.label = old;
-            btn.innerHTML = "✓ Copiada";
+            btn.innerHTML = btn.classList.contains("btn-icon-only") ? "✓" : "✓ Copiada";
             btn.classList.add("copied");
             clearTimeout(btn._t);
             btn._t = setTimeout(() => {
@@ -7461,13 +7428,6 @@
           summary.rows.push(["Potencial de radón (CSN)", txt]);
         } else {
           html += afRow("Potencial de radón (CSN)", radon.status === "fulfilled" ? "Sin dato en este punto" : na, "na");
-        }
-        {
-          const rc = radon.status === "fulfilled" ? RADON_CATS[radon.value] : null;
-          const pot = rc ? ` Potencial del terreno: ${rc.level.toLowerCase()} (${rc.range}).` : "";
-          setText("pubRadonText", cte
-            ? `${CTE_RADON_TEXT[cte.zone]}${cte.name ? ` · ${cte.name}` : ""}.${pot}`
-            : rc ? `Potencial ${rc.level.toLowerCase()} (${rc.range}). La zona I / II del CTE depende del municipio.` : "Verificar nivel municipal (Zona I / Zona II) en el Apéndice B del DB HS-6");
         }
 
         if (noise.status === "fulfilled") {
