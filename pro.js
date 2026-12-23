@@ -415,7 +415,7 @@
     const REPORT_CSS = `
       @page { size: A4; margin: 13mm 12mm; }
       * { box-sizing: border-box; }
-      body { margin: 0; font-family: "Plus Jakarta Sans", Inter, "Segoe UI", Arial, sans-serif; color: #111827; font-size: 10pt; line-height: 1.4; background: #fff; }
+      body { margin: 0; font-family: Inter, "Segoe UI", Arial, sans-serif; color: #111827; font-size: 10pt; line-height: 1.4; background: #fff; }
       .paper { max-width: 186mm; margin: 0 auto; padding: 0; }
       @media screen { body { background: #e5e7eb; padding: 14px; } .paper { background: #fff; padding: 14mm 12mm; box-shadow: 0 4px 24px rgba(0,0,0,.15); border-radius: 4px; } }
       .top { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; border-bottom: 3px solid var(--brand); padding-bottom: 10px; margin-bottom: 12px; }
@@ -578,7 +578,8 @@
       if (S.notas && rc.notes?.trim()) parts.push(rSec("Notas del agente", `<div class="notes">${esc(rc.notes)}</div>`));
       parts.push(`<div class="foot">Datos procedentes de fuentes oficiales públicas (Catastro, Ministerio de Vivienda, INE, MITECO, IGN). La valoración es una estimación orientativa y no sustituye a una tasación homologada. Generado con Viviendia el ${esc(today())}.${showBrand ? "" : ` · ${esc(VV_SITE)}`}</div>`);
       return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(kindTitle)} ${esc(state.rc || "")}</title>
-        <style>:root{--brand:${brand};}${REPORT_CSS}</style></head><body><div class="paper">${parts.join("")}</div></body></html>`;
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+        <style>:root{--brand:${brand};}${REPORT_CSS} h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-0.01em}</style></head><body><div class="paper">${parts.join("")}</div></body></html>`;
     }
 
     // ---------------------------------------------------------------- informe: constructor

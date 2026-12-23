@@ -30,7 +30,7 @@
   <!-- Tipografía moderna y redondeada -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Leaflet CSS & JS (teselas raster abiertas sin clave API, sin MapLibre GL) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
@@ -205,7 +205,7 @@
     .area-lbl > span {
       position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
       white-space: nowrap; pointer-events: none;
-      font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 11px; font-weight: 800; line-height: 1.2;
+      font-family: 'Inter', system-ui, sans-serif; font-size: 11px; font-weight: 800; line-height: 1.2;
       padding: 2px 7px; border-radius: 999px;
       background: rgba(var(--s0-rgb), 0.86); color: var(--tx-1);
       border: 1.5px solid #f97316;
@@ -232,7 +232,7 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
-      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
     }
 
     html, body {
@@ -2311,6 +2311,11 @@
     .ad-share-menu a:hover, .ad-share-menu button:hover { background: var(--accent-soft, rgba(34,197,94,.15)); }
     .ad-share-menu a.wa { color: #15803d; }
     html[data-theme="dark"] .ad-share-menu a.wa { color: #4ade80; }
+    /* Tipografía: Inter para el texto y Space Grotesk para títulos, marca y precios */
+    :root { --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif; }
+    h1, h2, h3, .brand-word, .ad-title, .price-pin, .pr-card b, .or-year, .pr-title, .modal-title,
+    .drawer-header h2, .drawer-header h3, [style*="font-size:1.35rem;font-weight:900"] { font-family: var(--font-display); letter-spacing: -0.01em; }
+    input, select, textarea, button { font-family: inherit; }
     /* Inicio del portal: sin interruptor Satélite/Mapa ni botón azul de ubicación */
     body:not(.search-map-active):not(.mode-data) .map-floating-controls,
     body:not(.search-map-active):not(.mode-data) .vv-locate-ctl { display: none !important; }
