@@ -227,6 +227,70 @@
 
   let ui = null, map = null, data = null, ctx = null, playTimer = null;
 
+  // ---------- Árboles (OpenStreetMap) ----------
+  const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+  function octagon(c, r) {
+    const out = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      out.push([c[0] + (Math.cos(a) * r) / mPerLat, c[1] + (Math.sin(a) * r) / mPerLng(c[0])]);
+    }
+    return out;
+  }
+  const numTag = (v) => { const n = parseFloat(String(v || "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
+  function makeTree(lat, lng, tags = {}, row = false) {
+    const h = Math.min(Math.max(numTag(tags.height) || (row ? 7 : 8), 2), 35);
+    const r = Math.min(Math.max((numTag(tags.diameter_crown) || (row ? 4.5 : 5.5)) / 2, 1), 12);
+    const c = [lat, lng];
+    const base = h * 0.3, mid = base + (h - base) * 0.62;
+    return { tree: true, c, h, r, base, mid, pts: octagon(c, r), top: octagon(c, r * 0.58), trunk: octagon(c, Math.max(0.25, r * 0.08)) };
+  }
+  async function fetchTrees(lat, lng) {
+    const R = RADIUS_M + 40;
+    const q = `[out:json][timeout:20];(node(around:${R},${lat},${lng})[natural=tree];way(around:${R},${lat},${lng})[natural=tree_row];);out geom 600;`;
+    let lastErr;
+    for (const url of OVERPASS) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 20000);
+        const r = await fetch(`${url}?data=${encodeURIComponent(q)}`, { signal: ctl.signal });
+        clearTimeout(t);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        const out = [];
+        for (const el of j.elements || []) {
+          if (el.type === "node" && Number.isFinite(el.lat)) out.push(makeTree(el.lat, el.lon, el.tags));
+          else if (el.type === "way" && el.geometry?.length) {
+            // Hilera de árboles: uno cada ~7 m
+            const g = el.geometry;
+            for (let i = 0; i < g.length - 1; i++) {
+              const a = g[i], b = g[i + 1];
+              const dist = Math.hypot((b.lat - a.lat) * mPerLat, (b.lon - a.lon) * mPerLng(a.lat));
+              const n = Math.max(1, Math.round(dist / 7));
+              for (let k = 0; k < n; k++) out.push(makeTree(a.lat + (b.lat - a.lat) * k / n, a.lon + (b.lon - a.lon) * k / n, el.tags, true));
+            }
+            const z = g[g.length - 1];
+            out.push(makeTree(z.lat, z.lon, el.tags, true));
+          }
+        }
+        return out.slice(0, 900);
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr || new Error("sin respuesta");
+  }
+  function treesGeoJSON(part) {
+    const list = data?.trees || [];
+    return {
+      type: "FeatureCollection",
+      features: list.map((t) => ({
+        type: "Feature",
+        properties: part === "trunk" ? { h: t.base + 0.3 } : part === "top" ? { h: t.h, base: t.mid } : { h: t.mid, base: t.base },
+        geometry: { type: "Polygon", coordinates: [closeRing(part === "trunk" ? t.trunk : part === "top" ? t.top : t.pts)] }
+      }))
+    };
+  }
+  const treesOn = () => !!(ui && ui.querySelector("#v3dTrees")?.checked);
+
   function buildUi() {
     if (ui) return ui;
     const st = document.createElement("style");
@@ -265,13 +329,14 @@
             <div><span>Horas de sol en la cubierta</span><b id="v3dRoofH">—</b></div>
             <div><span>Horas de sol en la parcela (suelo)</span><b id="v3dGroundH">—</b></div>
           </div>
-          <div class="v3d-legend v3d-extra"><span><i style="background:#a855f7"></i>Parcela seleccionada</span><span><i style="background:#e5e7eb"></i>Otros edificios</span><span><i style="background:#000;border:1px solid rgba(148,163,184,.7)"></i>Sombra</span></div>
+          <div class="v3d-legend v3d-extra"><span><i style="background:#a855f7"></i>Parcela seleccionada</span><span><i style="background:#e5e7eb"></i>Otros edificios</span><span><i style="background:#15803d;border-radius:50%"></i>Árboles</span><span><i style="background:#000;border:1px solid rgba(148,163,184,.7)"></i>Sombra</span></div>
           <div class="v3d-toggles v3d-extra">
             <label><input type="checkbox" id="v3dShadows" checked /> Sombras</label>
             <label><input type="checkbox" id="v3dTerrain" checked /> Relieve</label>
             <label><input type="checkbox" id="v3dBuild" checked /> Edificios</label>
+            <label><input type="checkbox" id="v3dTrees" checked /> Árboles</label>
           </div>
-          <div class="v3d-note v3d-extra" id="v3dNote">Alturas aproximadas: 3 m por planta según el Catastro. Las sombras se calculan sobre terreno plano y no incluyen árboles ni relieve: son orientativas.</div>
+          <div class="v3d-note v3d-extra" id="v3dNote">Alturas aproximadas: 3 m por planta según el Catastro. Las sombras se calculan sobre terreno plano: son orientativas.</div>
         </div>
       </div>`;
     document.body.appendChild(el);
@@ -305,6 +370,10 @@
     el.querySelector("#v3dTerrain").addEventListener("change", (e) => {
       if (!map) return;
       map.setTerrain(e.target.checked ? { source: "dem", exaggeration: 1 } : null);
+    });
+    el.querySelector("#v3dTrees").addEventListener("change", (e) => {
+      ["v3d-tree-crown", "v3d-tree-top", "v3d-tree-trunk"].forEach((id) => { if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none"); });
+      if (ctx && data) { ctx.samples = samplesInParcel(); updateSun(); dayStats(); }
     });
     el.querySelector("#v3dBuild").addEventListener("change", (e) => {
       if (map?.getLayer("v3d-build")) map.setLayoutProperty("v3d-build", "visibility", e.target.checked ? "visible" : "none");
@@ -340,7 +409,7 @@
   function shadowPolys(sun, filterFn, minus = 0) {
     if (!data) return [];
     const out = [];
-    for (const b of data.buildings) {
+    for (const b of treesOn() ? data.buildings.concat(data.trees || []) : data.buildings) {
       if (filterFn && !filterFn(b)) continue;
       const poly = shadowOf(b.pts, b.h - minus, sun);
       if (poly) out.push({ b, poly });
@@ -413,7 +482,7 @@
     }
     // Sombras en el mapa
     const showShadows = $("v3dShadows").checked && altDeg > 0;
-    const feats = showShadows ? shadowPolys(r.sun).map((s) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [closeRing(s.poly)] } })) : [];
+    const feats = showShadows ? shadowPolys(r.sun).map((s) => ({ type: "Feature", properties: { t: s.b.tree ? 1 : 0 }, geometry: { type: "Polygon", coordinates: [closeRing(s.poly)] } })) : [];
     map.getSource("v3d-shadow")?.setData({ type: "FeatureCollection", features: feats });
     // Luz de la escena alineada con el sol
     try {
@@ -477,12 +546,15 @@
           dem: { type: "raster-dem", tiles: [DEM_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium", attribution: "Relieve © Mapzen/AWS Terrain Tiles" },
           "v3d-shadow": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           "v3d-b": { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Edificios © D.G. del Catastro" },
-          "v3d-parcel": { type: "geojson", data: { type: "FeatureCollection", features: [] } }
+          "v3d-parcel": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+          "v3d-trunk": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+          "v3d-top": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+          "v3d-crown": { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Árboles © OpenStreetMap" }
         },
         layers: [
           { id: "ortho", type: "raster", source: "ortho" },
           ...(spain ? [{ id: "labels", type: "raster", source: "labels" }] : []),
-          { id: "v3d-shadow", type: "fill", source: "v3d-shadow", paint: { "fill-color": "#000000", "fill-opacity": 0.55 } },
+          { id: "v3d-shadow", type: "fill", source: "v3d-shadow", paint: { "fill-color": "#000000", "fill-opacity": ["case", ["==", ["get", "t"], 1], 0.32, 0.55] } },
           { id: "v3d-parcel", type: "line", source: "v3d-parcel", paint: { "line-color": "#c084fc", "line-width": 3 } },
           { id: "v3d-build", type: "fill-extrusion", source: "v3d-b", paint: {
             "fill-extrusion-color": ["case", ["==", ["get", "sel"], 1], "#a855f7", "#e5e7eb"],
@@ -490,7 +562,10 @@
             "fill-extrusion-base": 0,
             "fill-extrusion-opacity": 0.92,
             "fill-extrusion-vertical-gradient": true
-          } }
+          } },
+          { id: "v3d-tree-trunk", type: "fill-extrusion", source: "v3d-trunk", paint: { "fill-extrusion-color": "#78350f", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.95 } },
+          { id: "v3d-tree-crown", type: "fill-extrusion", source: "v3d-crown", paint: { "fill-extrusion-color": "#15803d", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9, "fill-extrusion-vertical-gradient": true } },
+          { id: "v3d-tree-top", type: "fill-extrusion", source: "v3d-top", paint: { "fill-extrusion-color": "#22c55e", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9, "fill-extrusion-vertical-gradient": true } }
         ],
         terrain: { source: "dem", exaggeration: 1 }
       }
@@ -511,6 +586,9 @@
 
   function fillData() {
     map.getSource("v3d-b")?.setData(buildingsGeoJSON());
+    map.getSource("v3d-crown")?.setData(treesGeoJSON("crown"));
+    map.getSource("v3d-trunk")?.setData(treesGeoJSON("trunk"));
+    map.getSource("v3d-top")?.setData(treesGeoJSON("top"));
     map.getSource("v3d-parcel")?.setData({
       type: "FeatureCollection",
       features: ctx.parcel?.length ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [closeRing(ctx.parcel)] } }] : []
@@ -521,15 +599,23 @@
     ctx.samples = samplesInParcel();
     const n = data?.buildings?.length || 0;
     const exact = (data?.buildings || []).some((b) => b.exact && !b.sel);
-    $("v3dNote").textContent = `${n} edificios del Catastro. Alturas aproximadas: 3 m por planta${exact ? "" : " (en los vecinos, plantas estimadas con la superficie construida)"}${ctx.ownTop ? `; el edificio seleccionado tiene ${ctx.ownTop.floors || 1} planta(s) sobre rasante` : ""}. Las sombras se calculan sobre terreno plano y no incluyen árboles: son orientativas.`;
+    const nt = data?.trees?.length || 0;
+    $("v3dNote").textContent = `${n} edificios del Catastro${data?.treesFailed ? " (los árboles no están disponibles ahora)" : nt ? ` y ${nt} árboles de OpenStreetMap (altura y copa estimadas si no constan)` : " (no hay árboles registrados en OpenStreetMap)"}. Alturas aproximadas: 3 m por planta${exact ? "" : " (en los vecinos, plantas estimadas con la superficie construida)"}${ctx.ownTop ? `; el edificio seleccionado tiene ${ctx.ownTop.floors || 1} planta(s) sobre rasante` : ""}. Las sombras se calculan sobre terreno plano: son orientativas.`;
   }
 
   async function loadBuildings() {
     setStatus("Cargando edificios del Catastro…");
     try {
+      const treesP = fetchTrees(ctx.lat, ctx.lng).catch(() => null);
       const buildings = await fetchAround(ctx.lat, ctx.lng, ctx.rc14);
-      data = { buildings };
+      data = { buildings, trees: [] };
       fillData();
+      treesP.then((trees) => {
+        if (!data || data.buildings !== buildings || !map) return;
+        data.trees = trees || [];
+        data.treesFailed = !trees;
+        fillData(); updateSun(); dayStats();
+      });
       setStatus(buildings.length ? "" : "No hay edificios del Catastro en esta zona");
     } catch (err) {
       data = { buildings: [] };
