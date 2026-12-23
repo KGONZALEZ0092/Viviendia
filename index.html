@@ -1231,6 +1231,20 @@
     .tram-txt b { font-size: 0.8rem; font-weight: 800; color: var(--tx-1); }
     .tram-txt small { font-size: 0.66rem; font-weight: 600; color: var(--tx-3); }
     .btn-cert { border-left-color: #f59e0b; }
+    /* Trámites: bloque propio, separado de la fila de herramientas */
+    .tramite-section { border: 1px dashed var(--accent-border, rgba(148,163,184,.4)); border-radius: 14px; padding: 8px; background: var(--accent-soft, transparent); display: flex; flex-direction: column; gap: 6px; }
+    .tramite-section-title { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--accent-light); padding: 0 2px; }
+    /* Certificado energético dentro de la ficha */
+    .cee-inline-body { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; color: var(--tx-2); }
+    .cee-inl-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .cee-inl-grade { display: flex; align-items: center; gap: 8px; }
+    .cee-inl-grade small { display: block; font-size: 0.68rem; color: var(--tx-3); line-height: 1.25; }
+    .cee-inl-grade b { display: block; font-size: 0.78rem; color: var(--tx-1); }
+    .cee-inl-meta { font-size: 0.72rem; color: var(--tx-3); }
+    .cee-inl-units { display: flex; flex-direction: column; gap: 4px; }
+    .cee-inl-unit { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px dotted rgba(var(--slate-rgb), .3); font-size: 0.76rem; }
+    .cee-inl-unit .cee-letter { width: 24px; height: 24px; font-size: 0.82rem; }
+    .cee-inl-more { align-self: flex-start; }
     .btn-pdf { border-left-color: #a855f7; }
     .btn-nota { border-left-color: #38bdf8; }
 
@@ -2266,6 +2280,9 @@
     .afeccion-val.no { color: var(--tx-ok); }
     .afeccion-val.na { color: var(--tx-mute); font-style: italic; }
     .afeccion-val.warn { color: #d97706; }
+    /* Radón: naranja (aviso), no rojo */
+    .afeccion-val.radon-warn { color: #fb923c; font-weight: 800; }
+    html[data-theme="light"] .afeccion-val.radon-warn { color: #c2410c; }
     .afeccion-val small { color: var(--tx-3); font-weight: 400; line-height: 1.35; }
     .afeccion-val a { color: var(--accent-light); font-size: 0.78rem; }
     .afeccion-row.ibi-calc { display: block; font-size: 0.78rem; }
@@ -2793,11 +2810,6 @@
       </div>
 
       <div id="popupBodyContent" style="display:flex; flex-direction:column; gap:7px;">
-        <div class="tramite-buttons-row">
-          <button type="button" class="btn-tramite btn-cert" id="btnCertEnergetico"><span class="tram-ico">⚡</span><span class="tram-txt"><b>Certificado energético</b><small>Consultar registro</small></span></button>
-          <button type="button" class="btn-tramite btn-pdf" id="btnInformePdf"><span class="tram-ico">📄</span><span class="tram-txt"><b>Informe PDF</b><small>Descargar ficha</small></span></button>
-          <button type="button" class="btn-tramite btn-nota" id="btnNotaSimple"><span class="tram-ico">🏛️</span><span class="tram-txt"><b>Nota simple</b><small>Registro Propiedad</small></span></button>
-        </div>
 
         <div class="cat-status" id="catStatus" role="status">
           Pincha sobre una parcela del mapa o busca una dirección, referencia catastral o coordenadas.
@@ -2865,7 +2877,24 @@
           <div class="data-value" id="pubCoords">—</div>
         </div>
 
+        <div class="data-extra-block cee-inline" id="ceeInlineBlock" hidden>
+          <div class="data-extra-heading">
+            <span>⚡ Certificado energético</span>
+            <span class="mini-pill-tag" id="ceeInlineTag">Registro oficial</span>
+          </div>
+          <div id="ceeInlineBody" class="cee-inline-body"></div>
+        </div>
+
         <div class="cat-links-row" id="catLinks"></div>
+
+        <div class="tramite-section">
+          <div class="tramite-section-title">Documentos y trámites</div>
+          <div class="tramite-buttons-row">
+          <button type="button" class="btn-tramite btn-cert" id="btnCertEnergetico"><span class="tram-ico">⚡</span><span class="tram-txt"><b>Certificado energético</b><small>Consultar registro</small></span></button>
+          <button type="button" class="btn-tramite btn-pdf" id="btnInformePdf"><span class="tram-ico">📄</span><span class="tram-txt"><b>Informe PDF</b><small>Descargar ficha</small></span></button>
+          <button type="button" class="btn-tramite btn-nota" id="btnNotaSimple"><span class="tram-ico">🏛️</span><span class="tram-txt"><b>Nota simple</b><small>Registro Propiedad</small></span></button>
+          </div>
+        </div>
 
         <div class="cat-links-row data-tools-row" id="dataToolsRow">
           <button type="button" class="cat-link-pill cmp-add-pill" id="btnAddCompareFicha">⚖️ Comparar</button>
@@ -5169,6 +5198,7 @@
         const pubRc = document.getElementById("pubRc");
         const cat = state.catastro;
         const rc = (state.rc || "").trim();
+        setTimeout(updateCeeInline, 0);
 
         if (pubRc) {
           pubRc.textContent = rc || "Pincha una parcela en el mapa";
@@ -6412,6 +6442,60 @@
         }
       }
 
+      let ceeInlineKey = null;
+      async function updateCeeInline() {
+        const block = document.getElementById("ceeInlineBlock");
+        const body = document.getElementById("ceeInlineBody");
+        const tag = document.getElementById("ceeInlineTag");
+        if (!block || !body) return;
+        const rc = (state.rc || "").trim();
+        if (!rc || !state.catastro) { block.hidden = true; ceeInlineKey = null; return; }
+        if (ceeInlineKey === rc) return;
+        ceeInlineKey = rc;
+        block.hidden = false;
+        const lat = state.catastro?.parcel?.ref?.[0] ?? state.lat;
+        const lng = state.catastro?.parcel?.ref?.[1] ?? state.lng;
+        const more = (txt) => `<button type="button" class="cat-link-pill cee-inl-more" data-cee-more>${txt}</button>`;
+        const bindMore = () => body.querySelector("[data-cee-more]")?.addEventListener("click", showCertificadoEnergetico);
+        if (!inCatalonia(lat, lng)) {
+          tag.textContent = "No público";
+          body.innerHTML = `<div>Fuera de Cataluña el registro de certificados no es público. El propietario debe tenerlo: es obligatorio para vender o alquilar y la letra (A–G) debe aparecer en el anuncio.</div>${more("Más información")}`;
+          bindMore();
+          return;
+        }
+        tag.textContent = "ICAEN · Generalitat";
+        body.innerHTML = `<div class="cee-inl-meta">Buscando en el registro de certificados de Cataluña…</div>`;
+        try {
+          const list = ceeLatestList(await fetchCeeCatalonia(rc), rc);
+          if (ceeInlineKey !== rc) return;
+          const date = (d) => (d ? new Date(d).toLocaleDateString("es-ES") : "—");
+          if (!list.length) {
+            body.innerHTML = `<div><strong>No consta ningún certificado registrado</strong> para esta finca.</div><div class="cee-inl-meta">Si se vende o alquila, el propietario debe encargarlo a un técnico y registrarlo en el ICAEN.</div>`;
+            return;
+          }
+          if (list.length === 1) {
+            const r = list[0];
+            body.innerHTML = `<div class="cee-inl-row">
+                <div class="cee-inl-grade">${ceeBadge(r.qualificaci_de_consum_d)}<div><b>Consumo</b><small>${esc(fmtNum(r.energia_prim_ria_no_renovable))} kWh/m²·año</small></div></div>
+                <div class="cee-inl-grade">${ceeBadge(r.qualificacio_d_emissions)}<div><b>Emisiones</b><small>${esc(fmtNum(r.emissions_de_co2))} kg CO₂/m²·año</small></div></div>
+              </div>
+              <div class="cee-inl-meta">${esc(ceeUnitLabel(r))} · registrado el ${esc(date(r.data_entrada))}${r.history.length ? ` · anteriores: ${r.history.map((h) => `${esc(h.qualificaci_de_consum_d || "—")} (${esc(new Date(h.data_entrada).getFullYear())})`).join(", ")}` : ""}</div>
+              ${more("Ver detalle")}`;
+          } else {
+            const shown = list.slice(0, 5);
+            body.innerHTML = `<div class="cee-inl-meta">${list.length} inmuebles de esta finca tienen certificado. Elige un piso en la lista de inmuebles para ver solo el suyo.</div>
+              <div class="cee-inl-units">${shown.map((r) => `<div class="cee-inl-unit"><span>${esc(ceeUnitLabel(r))}</span><span>${ceeBadge(r.qualificaci_de_consum_d)} ${ceeBadge(r.qualificacio_d_emissions)}</span></div>`).join("")}</div>
+              ${more(list.length > shown.length ? `Ver los ${list.length}` : "Ver detalle")}`;
+          }
+          bindMore();
+        } catch (_) {
+          if (ceeInlineKey !== rc) return;
+          ceeInlineKey = null;
+          body.innerHTML = `<div class="cee-inl-meta">El registro de certificados no responde ahora mismo.</div>${more("Reintentar")}`;
+          body.querySelector("[data-cee-more]")?.addEventListener("click", updateCeeInline);
+        }
+      }
+
       async function showCertificadoEnergetico() {
         const rc = state.rc;
         if (!rc) {
@@ -7416,7 +7500,7 @@
         if (cte) {
           if (cte.zone === 2) warnings++;
           const where = cte.name ? ` (${cte.name})` : "";
-          html += afRow("Radón · zona CTE", `<strong>${esc(cte.zone ? `Zona ${cte.zone === 2 ? "II" : "I"}` : "Sin zona")}</strong>${esc(where)} · ${esc(CTE_RADON_TEXT[cte.zone].replace(/^[^:]+: /, ""))}`, cte.zone === 2 ? "yes" : cte.zone === 0 ? "no" : "");
+          html += afRow("Radón · zona CTE", `<strong>${esc(cte.zone ? `Zona ${cte.zone === 2 ? "II" : "I"}` : "Sin zona")}</strong>${esc(where)} · ${esc(CTE_RADON_TEXT[cte.zone].replace(/^[^:]+: /, ""))}`, cte.zone === 2 ? "radon-warn" : cte.zone === 0 ? "no" : "");
           summary.rows.push(["Radón · zona CTE", `${CTE_RADON_TEXT[cte.zone]}${where}`]);
         } else {
           html += afRow("Radón · zona CTE", cteRadon.status === "fulfilled" ? "Municipio no identificado: pincha dentro de una parcela" : na, "na");
@@ -7424,7 +7508,7 @@
         if (radon.status === "fulfilled" && RADON_CATS[radon.value]) {
           const rc = RADON_CATS[radon.value];
           const txt = `${rc.level} · ${rc.range} (percentil 90 de las medidas en edificios)`;
-          html += afRow("Potencial de radón (CSN)", esc(txt), radon.value >= 4 ? "yes" : radon.value <= 1 ? "no" : "");
+          html += afRow("Potencial de radón (CSN)", esc(txt), radon.value >= 4 ? "radon-warn" : radon.value <= 1 ? "no" : "");
           summary.rows.push(["Potencial de radón (CSN)", txt]);
         } else {
           html += afRow("Potencial de radón (CSN)", radon.status === "fulfilled" ? "Sin dato en este punto" : na, "na");
