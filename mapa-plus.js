@@ -67,7 +67,7 @@
         <div class="data-extra-heading"><span>⏱ A cuántos minutos</span><span class="mini-pill-tag">Isócronas · OpenStreetMap</span></div>
         <div class="mp-chips" id="isoModes">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-mode="${k}">${m.label}</button>`).join("")}</div>
         <div class="mp-body" id="isoBody"></div>
-        <div class="mp-actions"><button type="button" class="cat-link-pill" id="isoToggle">Quitar del mapa</button></div>
+        <div class="mp-actions"><button type="button" class="cat-link-pill" id="isoToggle">Ver en el mapa</button></div>
       </div>
       <div class="data-extra-block mp-block" id="compBlock" hidden>
         <div class="data-extra-heading"><span>📍 Comparables en el mapa</span><span class="mini-pill-tag">Anuncios a menos de ${COMP_RADIUS_KM} km</span></div>
@@ -108,7 +108,7 @@
     });
     document.getElementById("isoToggle").addEventListener("click", (e) => {
       if (isoLayer && VV().map.hasLayer(isoLayer)) { VV().map.removeLayer(isoLayer); e.currentTarget.textContent = "Ver en el mapa"; }
-      else if (isoLayer) { isoLayer.addTo(VV().map); e.currentTarget.textContent = "Quitar del mapa"; }
+      else if (isoLayer) { isoLayer.addTo(VV().map); e.currentTarget.textContent = "Quitar del mapa"; VV().map.fitBounds(isoLayer.getBounds(), { padding: [30, 30], maxZoom: 16 }); }
       else loadIso(true);
     });
     document.getElementById("compOps").addEventListener("click", (e) => {
@@ -163,8 +163,10 @@
         style: (f) => ({ color: colorOf(f.properties.contour), weight: 2, fillColor: colorOf(f.properties.contour), fillOpacity: 0.12, dashArray: "4 3" }),
         interactive: false
       });
-      if (inData()) isoLayer.addTo(VV().map);
-      document.getElementById("isoToggle").textContent = "Quitar del mapa";
+      // Solo se dibujan en el mapa cuando el usuario lo pide (botón o modo); al pinchar una parcela, solo las cifras
+      const show = fit && inData();
+      if (show) isoLayer.addTo(VV().map);
+      document.getElementById("isoToggle").textContent = show ? "Quitar del mapa" : "Ver en el mapa";
       const listings = (VV().getAllListings?.() || []).filter((it) => Number.isFinite(it.lat) && Number.isFinite(it.lng));
       body.innerHTML = [...feats].reverse().map((f) => {
         const t = Math.round(f.properties.contour);
