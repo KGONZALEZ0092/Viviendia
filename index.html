@@ -2015,13 +2015,18 @@
       background: rgba(var(--s0-rgb), 0.88);
       border: 1px solid rgba(var(--green-rgb), 0.55);
       color: var(--tx-green);
-      font-size: 0.68rem;
-      font-weight: 800;
-      padding: 4px 10px;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      line-height: 1;
       border-radius: 999px;
       cursor: pointer;
       z-index: 2;
     }
+    .ad-fullscreen-btn svg { width: 20px; height: 20px; }
 
     .ad-carousel-dots {
       display: flex;
@@ -2292,6 +2297,23 @@
     .afeccion-val.yes { color: var(--tx-err); font-weight: 800; }
     .afeccion-val.no { color: var(--tx-ok); }
     .afeccion-val.na { color: var(--tx-mute); font-style: italic; }
+    .ad-share { position: relative; flex: 0 0 auto; display: flex; }
+    .ad-share-toggle { width: 34px; height: 100%; min-height: 32px; padding: 0; display: grid; place-items: center; border-radius: 999px; cursor: pointer;
+      border: 1px solid rgba(148,163,184,.45); background: transparent; color: inherit; font-size: 15px; }
+    .ad-share-toggle[aria-expanded="true"], .ad-share-toggle:hover { border-color: var(--accent); }
+    .ad-share-toggle svg { width: 16px; height: 16px; }
+    .ad-share-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 190px; padding: 4px; border-radius: 12px;
+      background: var(--s1, #fff); color: var(--tx-1); border: 1px solid var(--accent-border); box-shadow: 0 10px 26px rgba(0,0,0,.3); }
+    html[data-theme="dark"] .ad-share-menu { background: #0f172a; color: #e2e8f0; }
+    .ad-share-menu[hidden] { display: none; }
+    .ad-share-menu a, .ad-share-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+      background: transparent; color: inherit; font: inherit; font-size: .8rem; font-weight: 700; text-decoration: none; text-align: left; cursor: pointer; }
+    .ad-share-menu a:hover, .ad-share-menu button:hover { background: var(--accent-soft, rgba(34,197,94,.15)); }
+    .ad-share-menu a.wa { color: #15803d; }
+    html[data-theme="dark"] .ad-share-menu a.wa { color: #4ade80; }
+    /* Inicio del portal: sin interruptor Satélite/Mapa ni botón azul de ubicación */
+    body:not(.search-map-active):not(.mode-data) .map-floating-controls,
+    body:not(.search-map-active):not(.mode-data) .vv-locate-ctl { display: none !important; }
     .afeccion-val.warn { color: #d97706; }
     /* Radón: naranja (aviso), no rojo */
     .afeccion-val.radon-warn { color: #fb923c; font-weight: 800; }
@@ -2784,6 +2806,7 @@
           <button type="button" class="btn-mini-pill" id="btnProspect">🎯 Prospección</button>
           <button type="button" class="btn-mini-pill" id="btnZoneReportDesktop" data-zone-report>📊 Informe de zona</button>
           <button type="button" class="btn-mini-pill" id="btnOpen3dDesktop" data-open-3d>🧊 Vista 3D</button>
+          <button type="button" class="btn-mini-pill" id="btnOrtoDesktop" data-orto>⏳ Fotos antiguas</button>
           <button type="button" class="btn-mini-pill" id="btnToggleRulerDesktop">📏 Medir</button>
           <button type="button" class="btn-mini-pill" id="btnShowPopupDesktop" style="display:none;">📋 Mostrar ficha</button>
           <button type="button" class="btn-mini-pill" id="btnOpenCompareDesktop">⚖️ Comparador <span class="cmp-count" data-cmp-count hidden>0</span></button>
@@ -2928,6 +2951,7 @@
           <button type="button" class="cat-link-pill cmp-add-pill" id="btnAddCompareFicha">⚖️ Comparar</button>
           <button type="button" class="cat-link-pill" id="btnShareSpot" title="Copia el enlace a este punto del visor">🔗 Enlace al mapa</button>
           <button type="button" class="cat-link-pill" id="btnOpen3dFicha" data-open-3d>🧊 Vista 3D y sol</button>
+          <button type="button" class="cat-link-pill" id="btnOrtoFicha" data-orto>⏳ Fotos aéreas antiguas</button>
           <a class="cat-link-pill" id="lnkStreetView" href="#" target="_blank" rel="noopener">🧭 Street View ↗</a>
           <button type="button" class="cat-link-pill" id="btnExportGeoJson" disabled>⬇ GeoJSON</button>
           <button type="button" class="cat-link-pill" id="btnExportKml" disabled>⬇ KML</button>
@@ -4298,7 +4322,7 @@
               <button type="button" class="ad-carousel-arrow next" id="btnAdNextPhoto" aria-label="Siguiente">›</button>
             ` : ""}
             <span class="ad-carousel-counter" id="adCarouselCounter">1 / ${activeCarouselPhotos.length}</span>
-            <button type="button" class="ad-fullscreen-btn" id="btnAdFullscreen">⛶ Pantalla completa</button>
+            <button type="button" class="ad-fullscreen-btn" id="btnAdFullscreen" aria-label="Ver las fotos a pantalla completa" title="Pantalla completa">⛶</button>
           </div>
           ${activeCarouselPhotos.length > 1 ? `
             <div class="ad-carousel-dots">
@@ -4324,6 +4348,14 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
             <button type="button" class="btn-accent" style="flex:1;" id="btnInspectInData">🟣 Analizar en Viviendia Data</button>
             <button type="button" class="btn-mini-pill" id="btnContactAdvertiser">📞 Contactar anunciante</button>
+          </div>
+          <div class="ad-share">
+            <button type="button" class="ad-share-toggle" id="btnShareToggle" aria-haspopup="menu" aria-expanded="false" aria-label="Compartir el anuncio" title="Compartir">📤</button>
+            <div class="ad-share-menu" role="menu" hidden>
+              <a class="wa" id="btnShareWa" role="menuitem" target="_blank" rel="noopener" href="#">💬 WhatsApp</a>
+              <button type="button" role="menuitem" id="btnShareCopy">🔗 Copiar enlace</button>
+              <button type="button" role="menuitem" id="btnShareMore" hidden>📤 Más opciones</button>
+            </div>
           </div>
           ${item.demo ? `<div style="font-size:0.7rem;color:var(--tx-mute);">Anuncio de ejemplo: los datos no son reales.</div>` : ""}
           ${isOwner || (!sb && !String(item.id).startsWith("viv-")) ? `<button type="button" class="btn-mini-pill" id="btnExportOwnListing">📦 Exportar a otros portales</button>` : ""}
@@ -4353,6 +4385,32 @@
           e.currentTarget.style.borderColor = nowFav ? "var(--accent-light)" : "rgba(var(--slate-rgb), 0.3)";
         });
 
+        // Compartir el enlace al anuncio (WhatsApp, copiar o el menú del móvil)
+        {
+          const shareUrl = `${location.origin}${location.pathname}?anuncio=${encodeURIComponent(item.id)}`;
+          const loc = item.zone || item.location || item.city || "";
+          const shareText = `${item.title || "Anuncio en Viviendia"}${loc ? ` · ${loc}` : ""} · ${formatPrice(item)}`;
+          const wa = document.getElementById("btnShareWa");
+          if (wa) {
+            wa.href = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${shareUrl}`)}`;
+            wa.addEventListener("click", () => window.VVTrack?.("share_whatsapp", { id: item.id }));
+          }
+          document.getElementById("btnShareCopy")?.addEventListener("click", async () => {
+            try { await navigator.clipboard.writeText(shareUrl); showToast("Enlace del anuncio copiado"); }
+            catch (_) { window.prompt("Copia el enlace:", shareUrl); }
+          });
+          const shWrap = box.querySelector(".ad-share"), shBtn = document.getElementById("btnShareToggle"), shMenu = shWrap?.querySelector(".ad-share-menu");
+          const setSh = (o) => { if (!shMenu) return; shMenu.hidden = !o; shBtn.setAttribute("aria-expanded", String(o)); };
+          shBtn?.addEventListener("click", (e) => { e.stopPropagation(); setSh(shMenu.hidden); });
+          shMenu?.addEventListener("click", (e) => { if (e.target.closest("a,button")) setTimeout(() => setSh(false), 0); });
+          box.addEventListener("pointerdown", (e) => { if (shWrap && !shWrap.contains(e.target)) setSh(false); });
+          const more = document.getElementById("btnShareMore");
+          if (more && navigator.share) {
+            more.hidden = false;
+            more.addEventListener("click", () => navigator.share({ title: item.title || "Viviendia", text: shareText, url: shareUrl }).catch(() => {}));
+          }
+        }
+
         document.getElementById("btnExportOwnListing")?.addEventListener("click", () => window.VVPro?.openExport?.({ ids: [item.id] }));
         document.getElementById("btnDeleteOwnListing")?.addEventListener("click", async (e) => {
           if (!window.confirm("¿Eliminar este anuncio? No se puede deshacer.")) return;
@@ -4368,6 +4426,8 @@
 
         // Contactar, hipoteca y mensajes los añade portal.js
         document.dispatchEvent(new CustomEvent("vv:listing", { detail: { item, box, isOwner } }));
+        // Compartir va en la misma fila que Favorito, Avisar si baja y Comparar
+        { const row = box.querySelector(".lc-row"), sh = box.querySelector(".ad-share"); if (row && sh) row.appendChild(sh); }
 
         document.getElementById("btnInspectInData")?.addEventListener("click", () => {
           closeListingDetail(item.id);
@@ -4668,7 +4728,17 @@
       });
 
       async function initSupabase() {
-        if (!sb) return;
+        // Sin Supabase (o si falla) el enlace directo a un anuncio de ejemplo sigue funcionando
+        if (!sb) {
+          // Se espera a que carguen los demás scripts (traducir, compartir, análisis…)
+          if (document.readyState === "complete") openListingFromUrl();
+          else window.addEventListener("load", () => openListingFromUrl(), { once: true });
+          return;
+        }
+        try { await initSupabaseInner(); } catch (_) {}
+        openListingFromUrl();
+      }
+      async function initSupabaseInner() {
         const { data } = await sb.auth.getSession();
         currentUser = data?.session?.user || null;
         sb.auth.onAuthStateChange((event, session) => {
@@ -4680,13 +4750,14 @@
           }
         });
         await loadRemoteListings();
-        openListingFromUrl();
       }
 
       // Enlace directo a un anuncio (?anuncio=<id>), por ejemplo desde los avisos por email
+      let listingFromUrlDone = false;
       function openListingFromUrl() {
         const id = new URLSearchParams(location.search).get("anuncio");
-        if (!id) return;
+        if (!id || listingFromUrlDone) return;
+        listingFromUrlDone = true;
         const item = getAllListings().find((x) => String(x.id) === id);
         if (!item) { showToast("Este anuncio ya no está publicado"); return; }
         if (state.mode === "data") setAppMode("viviendia");
@@ -8774,6 +8845,11 @@
         const done = () => { btn.disabled = false; btn.classList.remove("locating"); inp.placeholder = prevPh; };
         navigator.geolocation.getCurrentPosition(async (pos) => {
           const { latitude: lat, longitude: lng } = pos.coords;
+          // El mapa del fondo se centra ya en tu posición; los anuncios se buscan al pulsar «Buscar»
+          placeGpsMarker(lat, lng, "Tu ubicación");
+          const off = !IS_DESKTOP.matches && window.innerWidth <= 768 ? Math.round(window.innerHeight * 0.22) : 0;
+          mainMap.setView([lat, lng], 16, { animate: true });
+          if (off) mainMap.panBy([0, off], { animate: false });
           let text = "";
           try {
             const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es&zoom=18`);
@@ -8791,6 +8867,22 @@
           showToast("Ubicación añadida. Pulsa «Buscar» para ver los anuncios");
         }, () => { done(); showToast("No se pudo obtener tu ubicación (revisa los permisos)"); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
       });
+
+      // Pantalla de inicio: siempre en satélite y sin botones de mapa; al salir se recupera el mapa elegido
+      {
+        let baseBeforeHome = null;
+        const isHome = () => !document.body.classList.contains("search-map-active") && !document.body.classList.contains("mode-data");
+        const syncHomeBase = () => {
+          if (isHome()) {
+            if (state.baseType !== "satellite") { baseBeforeHome = state.baseType; applyBaseType("satellite", mainMap.getCenter(), mainMap.getZoom()); }
+          } else if (baseBeforeHome) {
+            const b = baseBeforeHome; baseBeforeHome = null;
+            if (state.baseType !== b) applyBaseType(b, mainMap.getCenter(), mainMap.getZoom());
+          }
+        };
+        new MutationObserver(syncHomeBase).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        setTimeout(syncHomeBase, 0);
+      }
 
       // =====================================================================
       // 10. INICIALIZACIÓN
@@ -9202,6 +9294,7 @@
   <script src="./mapa-plus.js"></script>
   <script src="./zona-informe.js"></script>
   <script src="./presentacion.js"></script>
+  <script src="./ortofotos.js"></script>
   <script src="./traducir.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>

@@ -12,9 +12,19 @@
 
   const css = document.createElement("style");
   css.textContent = `
-    .tr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; font-size: .78rem; color: var(--tx-3); }
-    .tr-bar select { font: inherit; font-size: .78rem; border-radius: 8px; border: 1px solid rgba(var(--slate-rgb, 100,116,139), .35); background: var(--s1, #fff); color: var(--tx-1); padding: 4px 6px; }
-    .tr-bar .btn-mini-pill { padding: 4px 10px; font-size: .78rem; }
+    .tr-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 4px; font-size: .78rem; color: var(--tx-3); }
+    .tr-go { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font: inherit; font-size: .74rem; font-weight: 700;
+      border: 1px solid rgba(var(--slate-rgb, 100,116,139), .3); background: transparent; color: var(--tx-3); cursor: pointer; }
+    .tr-go:hover, .tr-go[aria-expanded="true"] { color: var(--tx-1); border-color: var(--accent-border); }
+    .tr-go:disabled { opacity: .6; cursor: default; }
+    .tr-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 170px; max-height: 260px; overflow-y: auto; padding: 4px;
+      background: var(--s1, #fff); color: var(--tx-1); border: 1px solid var(--accent-border); border-radius: 12px; box-shadow: 0 10px 26px rgba(0,0,0,.3); }
+    html[data-theme="dark"] .tr-menu { background: #0f172a; color: #e2e8f0; }
+    .tr-menu[hidden] { display: none; }
+    .tr-menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 0; border-radius: 8px;
+      background: transparent; color: inherit; font: inherit; font-size: .8rem; font-weight: 600; text-align: left; cursor: pointer; }
+    .tr-menu button:hover, .tr-menu button:focus-visible { background: var(--accent-soft, rgba(34,197,94,.15)); outline: none; }
+    .tr-menu button.on::after { content: "✓"; color: var(--accent-light, #22c55e); font-weight: 900; }
     .tr-note { font-size: .72rem; color: var(--tx-3); }
     .tr-note a { color: inherit; text-decoration: underline; cursor: pointer; }
   `;
@@ -121,34 +131,53 @@
     if (!orig.desc.trim() && !orig.title.trim()) return;
     const bar = document.createElement("div");
     bar.className = "tr-bar";
-    bar.innerHTML = `<span>🌐 ${esc(T("Traducir el anuncio a"))}</span>
-      <select aria-label="${esc(T("Idioma de la traducción"))}">${LANGS.map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("")}</select>
-      <button type="button" class="btn-mini-pill tr-go">${esc(T("Traducir"))}</button>
+    bar.innerHTML = `<button type="button" class="tr-go" aria-haspopup="listbox" aria-expanded="false">🌐 <span class="tr-lbl">${esc(T("Traducir"))}</span></button>
+      <div class="tr-menu" role="listbox" aria-label="${esc(T("Idioma de la traducción"))}" hidden>${LANGS.map(([c, n]) => `<button type="button" role="option" data-l="${c}">${esc(n)}</button>`).join("")}</div>
       <span class="tr-note" aria-live="polite"></span>`;
     descEl.insertAdjacentElement("beforebegin", bar);
     window.VVIcons?.apply?.(bar);
-    const sel = bar.querySelector("select"), go = bar.querySelector(".tr-go"), note = bar.querySelector(".tr-note");
-    sel.value = defaultTarget();
+    const go = bar.querySelector(".tr-go"), lbl = bar.querySelector(".tr-lbl"), menu = bar.querySelector(".tr-menu"), note = bar.querySelector(".tr-note");
+    let target = defaultTarget();
     let showing = false;
+    const setMenu = (openIt) => {
+      menu.hidden = !openIt;
+      go.setAttribute("aria-expanded", String(openIt));
+      if (openIt) {
+        menu.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === target));
+        (menu.querySelector("button.on") || menu.querySelector("button"))?.focus();
+      }
+    };
+    const onDoc = (e) => { if (!bar.contains(e.target)) setMenu(false); };
+    document.addEventListener("pointerdown", onDoc);
+    menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); go.focus(); } });
 
     const showOriginal = () => {
       descEl.textContent = orig.desc;
       if (titleEl) titleEl.textContent = orig.title;
       showing = false;
       note.innerHTML = "";
-      go.textContent = T("Traducir");
+      lbl.textContent = T("Traducir");
     };
     const showTranslated = (r, via) => {
       if (titleEl && r.title) titleEl.textContent = r.title;
       descEl.textContent = r.desc;
       showing = true;
-      go.textContent = T("Ver original");
+      lbl.textContent = T("Ver original");
       note.innerHTML = `${esc(T("Traducción automática"))}${via ? ` · ${esc(via)}` : ""}`;
     };
 
-    go.addEventListener("click", async () => {
+    go.addEventListener("click", () => {
       if (showing) { showOriginal(); return; }
-      const target = sel.value;
+      setMenu(menu.hidden);
+    });
+    menu.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-l]");
+      if (!b) return;
+      target = b.dataset.l;
+      setMenu(false);
+      run();
+    });
+    async function run() {
       try { localStorage.setItem(PREF, target); } catch (_) {}
       const key = `${item.id}|${target}|${hash(orig.title + orig.desc)}`;
       if (cache[key]) { showTranslated(cache[key], cache[key].via); return; }
@@ -171,7 +200,7 @@
       } finally {
         go.disabled = false;
       }
-    });
+    }
   }
 
   document.addEventListener("vv:listing", (ev) => {

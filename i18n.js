@@ -75,6 +75,12 @@
     "Año de construcción": "Year built", "Uso principal": "Main use", "Inmuebles / viviendas": "Units / dwellings", "Plantas": "Floors", "Coordenadas": "Coordinates",
     "Certificado energético": "Energy certificate", "Registro oficial": "Official register", "Documentos y trámites": "Documents and paperwork", "Consultar registro": "Check register",
     "Informe PDF": "PDF report", "Descargar ficha": "Download sheet", "Nota simple": "Land Registry extract", "Registro Propiedad": "Property Registry", "Comparar": "Compare",
+    "Fotos antiguas": "Old photos", "Fotos aéreas antiguas": "Old aerial photos", "Comparar con hoy": "Compare with today", "Pantalla completa": "Full screen",
+    "Hoy": "Today", "Vuelo anterior": "Previous flight", "Vuelo siguiente": "Next flight", "Arrastra para comparar": "Drag to compare", "Año del vuelo": "Flight year",
+    "Comprobando qué vuelos hay en esta zona…": "Checking which flights cover this area…",
+    "Ortofotos históricas del IGN. No todos los años tienen vuelo en todas las zonas; los que no tienen imagen aquí se saltan.": "Historical orthophotos from the IGN (Spain's national mapping agency). Not every year has a flight over every area; years without imagery here are skipped.",
+    "Vuelo americano (1956-1957)": "American flight (1956-1957)", "Vuelo interministerial (1973-1986)": "Interministerial flight (1973-1986)", "Vuelo nacional (1981-1986)": "National flight (1981-1986)",
+    "Ver las fotos a pantalla completa": "View photos full screen", "Idioma de la traducción": "Translation language", "Compartir": "Share", "Compartir el anuncio": "Share listing", "Más opciones para compartir": "More sharing options", "Más opciones": "More options", "Copiar enlace": "Copy link", "Más": "More", "Enlace del anuncio copiado": "Listing link copied",
     "Enlace al mapa": "Map link", "Vista 3D y sol": "3D view and sun", "Calculadoras": "Calculators", "Guardar en cartera": "Save to portfolio", "Compartir ficha": "Share sheet",
     "Fachada": "Façade", "Foto del Catastro": "Land Registry photo", "Inmuebles de la parcela": "Units on the plot", "Pulsa un inmueble para ver sus construcciones.": "Tap a unit to see its buildings.",
     "Construcciones": "Buildings", "Haz clic sobre una parcela en el mapa para ver sus construcciones.": "Click a plot on the map to see its buildings.", "Cultivos (subparcelas)": "Crops (sub-plots)",
@@ -222,6 +228,7 @@
   // ---------- Texts with numbers or names ----------
   const pl = (n, one, many) => (String(n).replace(/\D/g, "") === "1" ? one : many);
   const RULES = [
+    [/^(\d+) vuelos con imagen en esta zona$/, "$1 flights with imagery in this area"],
     [/^(\d+) anuncios? en venta$/, (m, n) => `${n} ${pl(n, "listing", "listings")} for sale`],
     [/^(\d+) anuncios? en alquiler$/, (m, n) => `${n} ${pl(n, "listing", "listings")} for rent`],
     [/^(\d+) anuncios?$/, (m, n) => `${n} ${pl(n, "listing", "listings")}`],
