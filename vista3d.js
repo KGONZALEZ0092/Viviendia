@@ -242,8 +242,9 @@
     const h = Math.min(Math.max(numTag(tags.height) || (row ? 7 : 8), 2), 35);
     const r = Math.min(Math.max((numTag(tags.diameter_crown) || (row ? 4.5 : 5.5)) / 2, 1), 12);
     const c = [lat, lng];
-    const base = h * 0.3, mid = base + (h - base) * 0.62;
-    return { tree: true, c, h, r, base, mid, pts: octagon(c, r), top: octagon(c, r * 0.58), trunk: octagon(c, Math.max(0.25, r * 0.08)) };
+    // Copa redondeada en tres pisos: estrecha abajo, ancha en el centro y estrecha arriba
+    const base = h * 0.32, c1 = base + (h - base) * 0.22, c2 = base + (h - base) * 0.75;
+    return { tree: true, c, h, r, base, c1, c2, pts: octagon(c, r), low: octagon(c, r * 0.72), top: octagon(c, r * 0.6), trunk: octagon(c, Math.max(0.25, r * 0.09)) };
   }
   async function fetchTrees(lat, lng) {
     const R = RADIUS_M + 40;
@@ -284,8 +285,8 @@
       type: "FeatureCollection",
       features: list.map((t) => ({
         type: "Feature",
-        properties: part === "trunk" ? { h: t.base + 0.3 } : part === "top" ? { h: t.h, base: t.mid } : { h: t.mid, base: t.base },
-        geometry: { type: "Polygon", coordinates: [closeRing(part === "trunk" ? t.trunk : part === "top" ? t.top : t.pts)] }
+        properties: part === "trunk" ? { h: t.c1 } : part === "top" ? { h: t.h, base: t.c2 } : part === "low" ? { h: t.c1, base: t.base } : { h: t.c2, base: t.c1 },
+        geometry: { type: "Polygon", coordinates: [closeRing(part === "trunk" ? t.trunk : part === "top" ? t.top : part === "low" ? t.low : t.pts)] }
       }))
     };
   }
@@ -372,7 +373,7 @@
       map.setTerrain(e.target.checked ? { source: "dem", exaggeration: 1 } : null);
     });
     el.querySelector("#v3dTrees").addEventListener("change", (e) => {
-      ["v3d-tree-crown", "v3d-tree-top", "v3d-tree-trunk"].forEach((id) => { if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none"); });
+      ["v3d-tree-low", "v3d-tree-crown", "v3d-tree-top", "v3d-tree-trunk"].forEach((id) => { if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none"); });
       if (ctx && data) { ctx.samples = samplesInParcel(); updateSun(); dayStats(); }
     });
     el.querySelector("#v3dBuild").addEventListener("change", (e) => {
@@ -549,6 +550,7 @@
           "v3d-parcel": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           "v3d-trunk": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           "v3d-top": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+          "v3d-low": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           "v3d-crown": { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Árboles © OpenStreetMap" }
         },
         layers: [
@@ -564,8 +566,9 @@
             "fill-extrusion-vertical-gradient": true
           } },
           { id: "v3d-tree-trunk", type: "fill-extrusion", source: "v3d-trunk", paint: { "fill-extrusion-color": "#78350f", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.95 } },
+          { id: "v3d-tree-low", type: "fill-extrusion", source: "v3d-low", paint: { "fill-extrusion-color": "#166534", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9 } },
           { id: "v3d-tree-crown", type: "fill-extrusion", source: "v3d-crown", paint: { "fill-extrusion-color": "#15803d", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9, "fill-extrusion-vertical-gradient": true } },
-          { id: "v3d-tree-top", type: "fill-extrusion", source: "v3d-top", paint: { "fill-extrusion-color": "#22c55e", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9, "fill-extrusion-vertical-gradient": true } }
+          { id: "v3d-tree-top", type: "fill-extrusion", source: "v3d-top", paint: { "fill-extrusion-color": "#16a34a", "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "base"], "fill-extrusion-opacity": 0.9, "fill-extrusion-vertical-gradient": true } }
         ],
         terrain: { source: "dem", exaggeration: 1 }
       }
@@ -589,6 +592,7 @@
     map.getSource("v3d-crown")?.setData(treesGeoJSON("crown"));
     map.getSource("v3d-trunk")?.setData(treesGeoJSON("trunk"));
     map.getSource("v3d-top")?.setData(treesGeoJSON("top"));
+    map.getSource("v3d-low")?.setData(treesGeoJSON("low"));
     map.getSource("v3d-parcel")?.setData({
       type: "FeatureCollection",
       features: ctx.parcel?.length ? [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [closeRing(ctx.parcel)] } }] : []
