@@ -4272,7 +4272,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
             <div>
               <div style="font-size:0.72rem;color:var(--tx-ok);font-weight:800;text-transform:uppercase;">${item.op === "alquilar" ? "Alquiler" : "Venta"} · ${esc(item.type)}${item.demo ? ` <span class="demo-badge">Ejemplo</span>` : ""}</div>
-              <h3 data-no-i18n style="font-size:1.05rem;font-weight:800;color:var(--tx-1);margin-top:2px;">${esc(item.title)}</h3>
+              <h3 data-no-i18n class="ad-title" style="font-size:1.05rem;font-weight:800;color:var(--tx-1);margin-top:2px;">${esc(item.title)}</h3>
               <div style="font-size:0.76rem;color:var(--tx-mute);margin-top:2px;">📍 ${esc(displayLocation)}</div>
             </div>
             <button type="button" class="btn-mini-pill" id="btnCloseListingModal">✕</button>
@@ -4303,7 +4303,7 @@
             </button>
           </div>
 
-          <p data-no-i18n style="font-size:0.82rem;color:var(--tx-2);line-height:1.45;white-space:pre-line;">${esc(item.desc)}</p>
+          <p data-no-i18n class="ad-desc" style="font-size:0.82rem;color:var(--tx-2);line-height:1.45;white-space:pre-line;">${esc(item.desc)}</p>
           ${tourEmbedUrl(item.tourUrl) ? `<div class="tour-box"><div class="tour-head">🎥 Visita virtual</div><div class="tour-frame"><iframe src="${esc(tourEmbedUrl(item.tourUrl))}" title="Visita virtual del inmueble" loading="lazy" allow="fullscreen; xr-spatial-tracking; accelerometer; gyroscope" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe></div></div>` : ""}
 
           ${listingFeaturesHtml(item)}
@@ -9189,6 +9189,7 @@
   <script src="./mapa-plus.js"></script>
   <script src="./zona-informe.js"></script>
   <script src="./presentacion.js"></script>
+  <script src="./traducir.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>
   <script src="./inmueble.js"></script>

@@ -210,6 +210,10 @@
     "Sin zona: el municipio no está en el Apéndice B, el CTE no exige medidas específicas": "No zone: the town is not in Appendix B, the CTE requires no specific measures",
     "Zona I: en obra nueva y algunas reformas el CTE exige una barrera de protección frente al radón": "Zone I: in new builds and some renovations the CTE requires a radon barrier",
     "Zona II: el CTE exige barrera de protección y además un espacio de contención ventilado o un sistema de despresurización del terreno": "Zone II: the CTE requires a radon barrier plus a ventilated containment space or a soil depressurisation system",
+    "Traducir el anuncio a": "Translate the listing into", "Idioma de la traducción": "Translation language", "Traducir": "Translate", "Ver original": "Show original",
+    "Traducción automática": "Automatic translation", "Traduciendo…": "Translating…", "traductor del navegador": "browser translator",
+    "Se ha agotado la traducción gratuita de hoy.": "Today's free translations have run out.", "El servicio de traducción no responde ahora mismo.": "The translation service is not responding right now.",
+    "Abrir en Google Traductor": "Open in Google Translate",
     "Cargando…": "Loading…", "Cargando...": "Loading...", "Enlace copiado": "Link copied", "Referencia copiada": "Reference copied", "Copiar": "Copy", "Compartir": "Share"
   };
   const NORM = new Map();
