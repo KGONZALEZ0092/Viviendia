@@ -2213,6 +2213,7 @@
     }
 
     const PRESETS = {
+      captacion: { label: "🧲 Mapa de captación (todo junto)", mode: "captacion", f: {} },
       solares: { label: "🟩 Solares sin edificar", mode: "solares", f: { areaMin: 100 } },
       casas: { label: "🏡 Casas grandes antiguas", f: { use: "1_residential", dwMin: 1, dwMax: 1, areaMin: 200, yearMax: 1985 } },
       rehab: { label: "🏚 Edificios a rehabilitar", f: { use: "1_residential", dwMin: 4, yearMax: 1965 } },
@@ -2391,7 +2392,71 @@
       }
       await showResults();
     }
+    // Mapa de captación: cada edificio suma puntos por cada señal de posible venta
+    const CAP_COLORS = { 3: "#dc2626", 2: "#f97316", 1: "#eab308" };
+    async function captacionScores() {
+      const now = new Date().getFullYear();
+      const resid = ppData.filter((b) => b.use === "1_residential");
+      const iteMap = new Map((await iteCandidates(resid.filter((b) => (b.dwellings ?? 0) >= 2))).map((b) => [b.rc, b]));
+      const stagnant = await stagnantListings().catch(() => []);
+      const out = [];
+      for (const b of ppData) {
+        const why = [];
+        let score = 0;
+        const ite = iteMap.get(b.rc);
+        if (ite) { score += 3; why.push(`ITE ${ite.iteYear}`); }
+        if (b.cond === "ruin") { score += 3; why.push("En ruina"); }
+        else if (b.cond === "declined") { score += 2; why.push("Estado deficiente"); }
+        if (b.use === "1_residential") {
+          const dw = b.dwellings ?? 0;
+          if (dw === 1 && (b.area || 0) >= 200 && b.year && b.year <= 1985) { score += 2; why.push("Casa grande antigua"); }
+          if (dw >= 2 && b.units && b.units <= dw + 2 && b.year && b.year <= 1990) { score += 2; why.push("Edificio de un solo dueño"); }
+          if (dw >= 4 && b.year && b.year <= 1965) { score += 2; why.push("A rehabilitar"); }
+          if (b.year && now - b.year >= 60 && !why.length) { score += 1; why.push(`${now - b.year} años`); }
+        }
+        const near = stagnant.filter(({ it }) => VV.map.distance([it.lat, it.lng], b.c) <= 60);
+        if (near.length) { score += 2; why.push(near.some((x) => x.drop >= 3) ? "Anuncio con bajada de precio" : "Anuncio estancado"); }
+        if (score > 0) out.push({ ...b, capScore: score, capWhy: why, capLevel: score >= 4 ? 3 : score >= 2 ? 2 : 1 });
+      }
+      out.sort((a, b2) => b2.capScore - a.capScore || (b2.area || 0) - (a.area || 0));
+      return { list: out, stagnant };
+    }
+    async function showCaptacion() {
+      const status = $("#ppStatus", pp);
+      status.textContent = "Calculando la puntuación de cada edificio…";
+      const { list, stagnant } = await captacionScores();
+      const shown = list.slice(0, 300);
+      ppLayer.clearLayers();
+      shown.forEach((bd) => {
+        const col = CAP_COLORS[bd.capLevel];
+        const poly = L.polygon(bd.pts, { color: col, weight: 2, fillColor: col, fillOpacity: 0.45 }).addTo(ppLayer);
+        poly.bindTooltip(`${bd.capScore} pts · ${bd.capWhy.join(" · ")}`, { sticky: true });
+        poly.on("click", (ev) => { L.DomEvent.stopPropagation(ev); pickBuilding(bd); });
+      });
+      stagnant.forEach(({ it }) => L.circleMarker([it.lat, it.lng], { radius: 7, color: "#7c3aed", weight: 2, fillColor: "#a855f7", fillOpacity: 0.7 }).addTo(ppLayer)
+        .bindTooltip("Anuncio estancado o con bajada de precio").on("click", () => VV.openListing(it.id)));
+      const n3 = list.filter((b) => b.capLevel === 3).length, n2 = list.filter((b) => b.capLevel === 2).length, n1 = list.filter((b) => b.capLevel === 1).length;
+      status.innerHTML = list.length
+        ? `<b>${fmtInt(list.length)}</b> edificios con alguna señal de posible venta (de ${fmtInt(ppData.length)}).
+           <div class="cap-legend"><span><i style="background:${CAP_COLORS[3]}"></i>Alta (${fmtInt(n3)})</span><span><i style="background:${CAP_COLORS[2]}"></i>Media (${fmtInt(n2)})</span><span><i style="background:${CAP_COLORS[1]}"></i>Baja (${fmtInt(n1)})</span><span><i style="background:#a855f7;border-radius:50%"></i>Anuncios estancados (${fmtInt(stagnant.length)})</span></div>`
+        : "No hay edificios con señales de venta en la zona visible. Prueba en otra zona.";
+      $("#ppRes", pp).innerHTML = shown.map((bd, i) => `<div class="pp-item" data-i="${i}">
+          <b><span class="cap-score" style="background:${CAP_COLORS[bd.capLevel]}">${bd.capScore}</span> ${esc(USES[bd.use] || bd.use || "Edificio")} · ${bd.year ? esc(String(bd.year)) : "año ?"}</b>
+          <div>${bd.capWhy.map((w) => `<span class="cap-why">${esc(w)}</span>`).join(" ")}</div>
+          <div>${esc(fmtInt(bd.area || 0))} m² · ${esc(String(bd.dwellings ?? 0))} viviendas · RC ${esc(bd.rc)} <button type="button" class="pro-btn sm ghost" data-save="${i}" style="min-height:24px;padding:2px 8px;">💼</button></div>
+        </div>`).join("");
+      $$(".pp-item", pp).forEach((el) => el.addEventListener("click", (ev) => {
+        const bd = shown[+el.dataset.i];
+        if (ev.target.closest("[data-save]")) { ev.stopPropagation(); saveBuilding(bd); return; }
+        pickBuilding(bd);
+      }));
+      $("#ppCsv", pp).disabled = !list.length;
+      $("#ppLetters", pp).disabled = !list.length;
+      pp._res = list;
+    }
+
     async function showResults() {
+      if (pp.dataset.mode === "captacion") return showCaptacion();
       const f = ppFilters();
       const solares = pp.dataset.mode === "solares";
       let res = solares
@@ -2541,7 +2606,8 @@
     function exportCsv() {
       const res = pp._res || [];
       const rows = [["referencia_catastral", "uso", "año", pp.dataset.mode === "solares" ? "m2_parcela" : "m2_construidos", "viviendas", "inmuebles", "estado", "lat", "lng"],
-        ...res.map((b) => [b.rc, b.solar ? "Solar sin edificar" : USES[b.use] || b.use, b.year ?? "", b.area ?? "", b.dwellings ?? "", b.units ?? "", b.cond, b.c[0].toFixed(6), b.c[1].toFixed(6)])];
+        ...res.map((b) => [b.rc, b.solar ? "Solar sin edificar" : USES[b.use] || b.use, b.year ?? "", b.area ?? "", b.dwellings ?? "", b.units ?? "", b.cond, b.c[0].toFixed(6), b.c[1].toFixed(6), ...(b.capScore ? [b.capScore, b.capWhy.join(" | ")] : [])])];
+      if (pp.dataset.mode === "captacion") rows[0].push("puntuacion_captacion", "senales");
       const csv = "\ufeff" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

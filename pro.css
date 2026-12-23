@@ -526,3 +526,9 @@ body.theme-dark .vf-badge, body:not(.theme-light) .vf-badge { color: #4ade80; }
 .lf-extra { font-size: .75rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(var(--slate-rgb, 148,163,184), .35); }
 @media (max-width: 420px) { .lf-grid { grid-template-columns: 1fr; } }
 img.img-fb { object-fit: contain !important; background: rgba(148,163,184,.12); }
+
+/* Mapa de captación */
+.cap-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: .72rem; }
+.cap-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.cap-score { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; border-radius: 6px; color: #fff; font-size: .74rem; font-weight: 900; margin-right: 4px; }
+.cap-why { display: inline-block; font-size: .68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(var(--slate-rgb), .16); color: var(--tx-2); margin: 2px 2px 0 0; }
