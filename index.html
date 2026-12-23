@@ -2426,6 +2426,7 @@
   .set-legal a, .pr-legal a { color: inherit; text-decoration: underline; }
   .pr-legal { text-align: center; font-size: 0.75rem; opacity: 0.75; padding: 6px 0 2px; }
 </style>
+  <script src="./i18n.js"></script>
 </head>
 <body>
 
@@ -2648,6 +2649,13 @@
             <button type="button" data-theme-set="dark">🌙 Oscuro</button>
           </div>
           <small>Automático: claro de 8:00 a 20:00 y oscuro por la noche.</small>
+        </div>
+        <div class="set-row">
+          <b>Idioma</b>
+          <div class="set-seg" id="setLang">
+            <button type="button" data-lang-set="es" data-no-i18n>Español</button>
+            <button type="button" data-lang-set="en" data-no-i18n>English</button>
+          </div>
         </div>
         <div class="set-row">
           <b>Mapa al abrir la web</b>
@@ -4264,7 +4272,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
             <div>
               <div style="font-size:0.72rem;color:var(--tx-ok);font-weight:800;text-transform:uppercase;">${item.op === "alquilar" ? "Alquiler" : "Venta"} · ${esc(item.type)}${item.demo ? ` <span class="demo-badge">Ejemplo</span>` : ""}</div>
-              <h3 style="font-size:1.05rem;font-weight:800;color:var(--tx-1);margin-top:2px;">${esc(item.title)}</h3>
+              <h3 data-no-i18n style="font-size:1.05rem;font-weight:800;color:var(--tx-1);margin-top:2px;">${esc(item.title)}</h3>
               <div style="font-size:0.76rem;color:var(--tx-mute);margin-top:2px;">📍 ${esc(displayLocation)}</div>
             </div>
             <button type="button" class="btn-mini-pill" id="btnCloseListingModal">✕</button>
@@ -4295,7 +4303,7 @@
             </button>
           </div>
 
-          <p style="font-size:0.82rem;color:var(--tx-2);line-height:1.45;white-space:pre-line;">${esc(item.desc)}</p>
+          <p data-no-i18n style="font-size:0.82rem;color:var(--tx-2);line-height:1.45;white-space:pre-line;">${esc(item.desc)}</p>
           ${tourEmbedUrl(item.tourUrl) ? `<div class="tour-box"><div class="tour-head">🎥 Visita virtual</div><div class="tour-frame"><iframe src="${esc(tourEmbedUrl(item.tourUrl))}" title="Visita virtual del inmueble" loading="lazy" allow="fullscreen; xr-spatial-tracking; accelerometer; gyroscope" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe></div></div>` : ""}
 
           ${listingFeaturesHtml(item)}
@@ -8846,6 +8854,10 @@
       document.getElementById("btnSettingsClose")?.addEventListener("click", closeSettings);
       settingsModal?.addEventListener("click", (e) => { if (e.target === settingsModal) closeSettings(); });
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && settingsModal?.classList.contains("open")) closeSettings(); });
+      document.querySelectorAll("[data-lang-set]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.langSet === (window.VVLang?.lang || "es"));
+        b.addEventListener("click", () => { if (b.dataset.langSet !== window.VVLang?.lang) window.VVLang?.set(b.dataset.langSet); });
+      });
       document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
         try { localStorage.setItem(THEME_KEY, b.dataset.themeSet); } catch (e) {}
         applyTheme(true);
