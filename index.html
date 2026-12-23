@@ -2657,6 +2657,9 @@
           </div>
         </div>
         <div class="set-row">
+          <label class="set-switch"><span>Nombres de calles y lugares sobre el satélite</span><input type="checkbox" id="setSatLabels" /></label>
+        </div>
+        <div class="set-row">
           <label class="set-switch"><span>Mostrar la pantalla de bienvenida al entrar</span><input type="checkbox" id="setSplash" /></label>
         </div>
         <div class="set-row" id="setInstallRow">
@@ -2875,7 +2878,7 @@
         </div>
 
         <div class="data-cell">
-          <div class="data-label">Coordenadas (WGS84)</div>
+          <div class="data-label">Coordenadas</div>
           <div class="data-value" id="pubCoords">—</div>
         </div>
 
@@ -3262,8 +3265,27 @@
         }
       });
 
+      // Nombres de calles, barrios y lugares sobre la foto aérea (rótulos oficiales del IGN, fondo transparente)
+      mainMap.createPane("baseLabelsPane").style.zIndex = 355;
+      mainMap.getPane("baseLabelsPane").style.pointerEvents = "none";
+      const SAT_LABELS_KEY = "viviendia_sat_labels";
+      const satLabelsLayer = L.tileLayer("https://www.ign.es/wmts/ign-base?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=IGNBaseOrto&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png", {
+        pane: "baseLabelsPane",
+        maxNativeZoom: 19,
+        maxZoom: 20,
+        minZoom: 6,
+        attribution: "Rótulos © IGN"
+      });
+      const satLabelsOn = () => { try { return localStorage.getItem(SAT_LABELS_KEY) !== "0"; } catch (_) { return true; } };
+      function syncSatLabels() {
+        const want = state.baseType === "satellite" && satLabelsOn();
+        if (want && !mainMap.hasLayer(satLabelsLayer)) satLabelsLayer.addTo(mainMap);
+        else if (!want && mainMap.hasLayer(satLabelsLayer)) mainMap.removeLayer(satLabelsLayer);
+      }
+
       esriSatLayer.addTo(mainMap);
       pnoaOrthoLayer.addTo(mainMap);
+      setTimeout(syncSatLabels, 0);
 
       function forceMapRefresh(keepCenter, keepZoom) {
         mainMap.invalidateSize({ animate: false, pan: false });
@@ -3306,6 +3328,7 @@
           esriSatLayer.addTo(mainMap);
           pnoaOrthoLayer.addTo(mainMap);
         }
+        syncSatLabels();
 
         mainMap.invalidateSize({ animate: false, pan: false });
         if (keepCenter && typeof keepZoom === "number") {
@@ -4266,7 +4289,7 @@
               <div style="font-size:0.72rem;color:var(--tx-3);">${esc(item.area)} m² · ${esc(item.rooms)} hab. · ${esc(item.baths)} baños · ${eurM2} €/m²</div>
             </div>
             <button type="button" class="btn-mini-pill" id="btnDetailFav" style="border-color:${isFav ? "var(--accent-light)" : "rgba(var(--slate-rgb), 0.3)"};color:${isFav ? "var(--accent-light)" : "var(--tx-2)"};">
-              ${isFav ? "♥ En favoritos" : "♡ Guardar favorito"}
+              ${isFav ? "♥ Guardado" : "♡ Favorito"}
             </button>
           </div>
 
@@ -4302,7 +4325,7 @@
         document.getElementById("btnDetailFav")?.addEventListener("click", (e) => {
           toggleFavorite(item.id);
           const nowFav = favoriteIds.has(item.id);
-          e.currentTarget.textContent = nowFav ? "♥ En favoritos" : "♡ Guardar favorito";
+          e.currentTarget.textContent = nowFav ? "♥ Guardado" : "♡ Favorito";
           e.currentTarget.style.color = nowFav ? "var(--accent-light)" : "var(--tx-2)";
           e.currentTarget.style.borderColor = nowFav ? "var(--accent-light)" : "rgba(var(--slate-rgb), 0.3)";
         });
@@ -6701,7 +6724,7 @@
             ${line("Referencia catastral", state.rc || "No especificada")}
             ${line("Dirección", state.direccion)}
             ${line("Municipio / Provincia", `${state.municipio || "—"}${state.provincia ? ` (${state.provincia})` : ""}`)}
-            ${line("Coordenadas WGS84", `${state.lat.toFixed(6)}, ${state.lng.toFixed(6)}`)}
+            ${line("Coordenadas", `${state.lat.toFixed(6)}, ${state.lng.toFixed(6)}`)}
           </div>
           <div style="${box}">
             <div style="font-weight:800;color:#67e8f9;">Datos catastrales</div>
@@ -8805,6 +8828,8 @@
         document.querySelectorAll("[data-base-set]").forEach((b) => b.classList.toggle("active", b.dataset.baseSet === base));
         const sp = document.getElementById("setSplash");
         if (sp) sp.checked = !splashOff;
+        const sl = document.getElementById("setSatLabels");
+        if (sl) sl.checked = satLabelsOn();
       }
       function openSettings() {
         syncSettings();
@@ -8828,6 +8853,10 @@
         if (state.baseType !== b.dataset.baseSet) applyBaseType(b.dataset.baseSet, mainMap.getCenter(), mainMap.getZoom());
         syncSettings();
       }));
+      document.getElementById("setSatLabels")?.addEventListener("change", (e) => {
+        try { localStorage.setItem(SAT_LABELS_KEY, e.target.checked ? "1" : "0"); } catch (_) {}
+        syncSatLabels();
+      });
       document.getElementById("setSplash")?.addEventListener("change", (e) => {
         try { localStorage.setItem("viviendia_splash_off", e.target.checked ? "0" : "1"); } catch (_) {}
       });

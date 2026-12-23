@@ -47,7 +47,7 @@
     }
     function paintWatch(item, btn) {
       const on = watching(item.id);
-      btn.textContent = on ? "🔔 Siguiendo el precio" : "🔔 Avisarme si baja";
+      btn.textContent = on ? "🔔 Siguiendo" : "🔔 Avisar si baja";
       btn.classList.toggle("on", on);
       btn.setAttribute("aria-pressed", String(on));
     }
@@ -82,7 +82,7 @@
     }
     function paintCmp(item, btn) {
       const on = cmpIds().includes(item.id);
-      btn.textContent = on ? "⚖️ En el comparador" : "⚖️ Comparar";
+      btn.textContent = on ? "⚖️ Añadido" : "⚖️ Comparar";
       btn.classList.toggle("on", on);
     }
     let bar = null;
@@ -154,8 +154,13 @@
       const host = fav?.parentElement || box.querySelector(".an-card")?.previousElementSibling || box;
       const wrap = document.createElement("div");
       wrap.className = "lc-btns";
-      wrap.innerHTML = `${isOwner || item.op !== "comprar" && item.op !== "alquilar" ? "" : `<button type="button" class="lc-watch">🔔 Avisarme si baja</button>`}<button type="button" class="lc-cmp">⚖️ Comparar</button>`;
-      if (fav) fav.insertAdjacentElement("afterend", wrap); else host.insertAdjacentElement("afterbegin", wrap);
+      wrap.innerHTML = `${isOwner || item.op !== "comprar" && item.op !== "alquilar" ? "" : `<button type="button" class="lc-watch">🔔 Avisar si baja</button>`}<button type="button" class="lc-cmp">⚖️ Comparar</button>`;
+      if (fav) {
+        // Favorito, avisar y comparar en una sola fila, debajo del precio
+        wrap.classList.add("lc-row");
+        fav.parentElement.appendChild(wrap);
+        wrap.prepend(fav);
+      } else host.insertAdjacentElement("afterbegin", wrap);
       const w = $(".lc-watch", wrap), c = $(".lc-cmp", wrap);
       if (w) { paintWatch(item, w); w.addEventListener("click", () => toggleWatch(item, w)); }
       paintCmp(item, c);

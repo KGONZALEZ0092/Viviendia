@@ -473,6 +473,7 @@
         version: 8,
         sources: {
           ortho: { type: "raster", tiles: [spain ? PNOA_TILES : ESRI_TILES], tileSize: 256, maxzoom: 19, attribution: spain ? "© IGN PNOA" : "© Esri" },
+          labels: { type: "raster", tiles: ["https://www.ign.es/wmts/ign-base?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=IGNBaseOrto&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png"], tileSize: 256, maxzoom: 19, attribution: "Rótulos © IGN" },
           dem: { type: "raster-dem", tiles: [DEM_TILES], tileSize: 256, maxzoom: 15, encoding: "terrarium", attribution: "Relieve © Mapzen/AWS Terrain Tiles" },
           "v3d-shadow": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           "v3d-b": { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: "Edificios © D.G. del Catastro" },
@@ -480,6 +481,7 @@
         },
         layers: [
           { id: "ortho", type: "raster", source: "ortho" },
+          ...(spain ? [{ id: "labels", type: "raster", source: "labels" }] : []),
           { id: "v3d-shadow", type: "fill", source: "v3d-shadow", paint: { "fill-color": "#000000", "fill-opacity": 0.55 } },
           { id: "v3d-parcel", type: "line", source: "v3d-parcel", paint: { "line-color": "#c084fc", "line-width": 3 } },
           { id: "v3d-build", type: "fill-extrusion", source: "v3d-b", paint: {
