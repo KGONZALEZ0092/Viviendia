@@ -540,7 +540,7 @@
         right: 10px;
       }
       /* Móviles estrechos: la cápsula baja a una segunda línea, alineada a la derecha bajo Ajustes */
-      @media (max-width: 384px) {
+      @media (max-width: 339px) {
         body.mode-data .map-floating-controls { top: calc(env(safe-area-inset-top, 0px) + 104px); }
         body.mode-data .vv-locate-ctl.leaflet-bar { top: calc(env(safe-area-inset-top, 0px) + 152px) !important; }
       }
@@ -1070,7 +1070,7 @@
     @media (max-width: 768px) {
       /* Móvil: los botones de Data van juntos en una cápsula a la derecha, al lado de Ajustes */
       .data-top-bar {
-        top: calc(env(safe-area-inset-top, 0px) + 19px); left: auto; right: 58px; height: auto;
+        top: calc(env(safe-area-inset-top, 0px) + 19px); left: auto; right: 10px; height: auto;
         background: transparent; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
         padding: 0; justify-content: flex-start; pointer-events: none;
       }
@@ -1087,7 +1087,7 @@
       }
       .mb-ico + .mb-ico { margin-left: 1px; }
       .mb-ico:hover { background: var(--accent-soft); }
-      @media (max-width: 384px) {
+      @media (max-width: 339px) {
         .data-top-bar { top: calc(env(safe-area-inset-top, 0px) + 62px); right: 10px; }
         .data-collapsible { top: calc(env(safe-area-inset-top, 0px) + 102px) !important; }
       }
@@ -2316,6 +2316,9 @@
     h1, h2, h3, .brand-word, .ad-title, .price-pin, .pr-card b, .or-year, .pr-title, .modal-title,
     .drawer-header h2, .drawer-header h3, [style*="font-size:1.35rem;font-weight:900"] { font-family: var(--font-display); letter-spacing: -0.01em; }
     input, select, textarea, button { font-family: inherit; }
+    /* Ajustes está en el menú de navegación: el engranaje de la cabecera sobra */
+    #btnSettings { display: none !important; }
+    @media (max-width: 768px) { body:has(#btnMessages:not([hidden])) .data-top-bar { right: 58px; } }
     /* Inicio del portal: sin interruptor Satélite/Mapa ni botón azul de ubicación */
     body:not(.search-map-active):not(.mode-data) .map-floating-controls,
     body:not(.search-map-active):not(.mode-data) .vv-locate-ctl { display: none !important; }
@@ -2729,19 +2732,12 @@
        6. BARRA INFERIOR MINIMALISTA EN VERDE NEÓN SOBRE FONDO OSCURO
        ======================================================================= -->
   <nav class="bottom-neon-bar" id="bottomNeonBar" aria-label="Navegación inferior">
-    <button type="button" class="neon-nav-btn active" data-nav="home" aria-label="Inicio" title="Inicio">
-      <svg viewBox="0 0 24 24">
-        <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z" />
-      </svg>
-      <span class="nav-lbl">Inicio</span>
-    </button>
-
-    <button type="button" class="neon-nav-btn" data-nav="search" id="btnNavSearch" aria-label="Buscar en mapa" title="Buscar en mapa">
+    <button type="button" class="neon-nav-btn active" data-nav="search" id="btnNavSearch" aria-label="Buscar" title="Buscar viviendas">
       <svg viewBox="0 0 24 24">
         <circle cx="11" cy="11" r="7" />
         <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg>
-      <span class="nav-lbl">Mapa</span>
+      <span class="nav-lbl">Buscar</span>
     </button>
 
     <button type="button" class="neon-nav-btn" data-nav="publish" aria-label="Publicar anuncio" title="Publicar anuncio">
@@ -2771,6 +2767,11 @@
         <polyline points="2 17 12 22 22 17" />
       </svg>
       <span class="nav-lbl">Data</span>
+    </button>
+
+    <button type="button" class="neon-nav-btn" data-nav="settings" aria-label="Ajustes" title="Ajustes: tema, mapa y preferencias">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="nav-lbl">Ajustes</span>
     </button>
   </nav>
 
@@ -4194,7 +4195,9 @@
       function syncBottomNavSelection(activeKey) {
         document.querySelectorAll("#bottomNeonBar .neon-nav-btn").forEach((btn) => {
           const key = btn.getAttribute("data-nav");
-          btn.classList.toggle("active", key === activeKey);
+          // La búsqueda y su mapa de resultados comparten el botón «Buscar»
+          const k = activeKey === "home" ? "search" : activeKey;
+          btn.classList.toggle("active", key === k);
         });
       }
 
@@ -5269,18 +5272,15 @@
       document.querySelectorAll("#bottomNeonBar .neon-nav-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nav = btn.getAttribute("data-nav");
-          if (nav === "home") {
+          if (nav === "search") {
+            // «Buscar» abre la pantalla de búsqueda (Comprar/Alquilar, zona y Buscar)
             if (state.mode === "data") {
               setAppMode("viviendia", { returnToSearch: false });
             } else {
               setSearchMapMode(false);
             }
-          } else if (nav === "search") {
-            if (state.mode === "data") {
-              setAppMode("viviendia", { returnToSearch: true });
-            } else {
-              setSearchMapMode(true);
-            }
+          } else if (nav === "settings") {
+            document.getElementById("btnSettings")?.click();
           } else if (nav === "publish") {
             syncBottomNavSelection("publish");
             openCreateAdModal();
