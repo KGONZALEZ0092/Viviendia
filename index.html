@@ -2732,6 +2732,7 @@
         <button type="button" class="btn-mini-pill mb-ico" id="btnDataMobileExpand" aria-label="Buscar y capas" title="Buscar y capas">
           🔍<span class="mb-badge" id="dataLayersCount">1</span>
         </button>
+        <button type="button" class="btn-mini-pill mb-ico" id="btnOpen3dMobile" data-open-3d aria-label="Vista 3D" title="Vista 3D">🧊</button>
         <button type="button" class="btn-mini-pill mb-ico" id="btnToggleRulerMobile" aria-label="Medir" title="Medir">📏</button>
         <button type="button" class="btn-mini-pill mb-ico" id="btnShowPopupMobile" style="display:none;" aria-label="Mostrar ficha" title="Mostrar ficha">📋</button>
         <button type="button" class="btn-mini-pill mb-ico" id="btnOpenCompareMobile" aria-label="Comparador" title="Comparador">⚖️<span class="cmp-count mb-badge" data-cmp-count hidden>0</span></button>
@@ -2756,6 +2757,7 @@
           </div>
           <button type="button" class="btn-mini-pill" id="btnLayersPanel" aria-expanded="false" aria-controls="layersPanel">🗂 Capas <span class="layers-on-count" id="layersOnCount" hidden></span></button>
           <button type="button" class="btn-mini-pill" id="btnProspect">🎯 Prospección</button>
+          <button type="button" class="btn-mini-pill" id="btnOpen3dDesktop" data-open-3d>🧊 Vista 3D</button>
           <button type="button" class="btn-mini-pill" id="btnToggleRulerDesktop">📏 Medir</button>
           <button type="button" class="btn-mini-pill" id="btnShowPopupDesktop" style="display:none;">📋 Mostrar ficha</button>
           <button type="button" class="btn-mini-pill" id="btnOpenCompareDesktop">⚖️ Comparador <span class="cmp-count" data-cmp-count hidden>0</span></button>
@@ -2899,6 +2901,7 @@
         <div class="cat-links-row data-tools-row" id="dataToolsRow">
           <button type="button" class="cat-link-pill cmp-add-pill" id="btnAddCompareFicha">⚖️ Comparar</button>
           <button type="button" class="cat-link-pill" id="btnShareSpot" title="Copia el enlace a este punto del visor">🔗 Enlace al mapa</button>
+          <button type="button" class="cat-link-pill" id="btnOpen3dFicha" data-open-3d>🧊 Vista 3D y sol</button>
           <a class="cat-link-pill" id="lnkStreetView" href="#" target="_blank" rel="noopener">🧭 Street View ↗</a>
           <button type="button" class="cat-link-pill" id="btnExportGeoJson" disabled>⬇ GeoJSON</button>
           <button type="button" class="cat-link-pill" id="btnExportKml" disabled>⬇ KML</button>
@@ -9138,6 +9141,7 @@
   <script src="./hipoteca.js"></script>
   <script src="./pro.js"></script>
   <script src="./popups.js"></script>
+  <script src="./vista3d.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>
   <script src="./inmueble.js"></script>
