@@ -536,8 +536,13 @@
 
     @media (max-width: 768px) {
       body.mode-data .map-floating-controls {
-        top: calc(env(safe-area-inset-top, 0px) + 112px);
+        top: calc(env(safe-area-inset-top, 0px) + 68px);
         right: 10px;
+      }
+      /* Móviles estrechos: la cápsula baja a una segunda línea, alineada a la derecha bajo Ajustes */
+      @media (max-width: 384px) {
+        body.mode-data .map-floating-controls { top: calc(env(safe-area-inset-top, 0px) + 104px); }
+        body.mode-data .vv-locate-ctl.leaflet-bar { top: calc(env(safe-area-inset-top, 0px) + 152px) !important; }
       }
     }
 
@@ -606,7 +611,7 @@
     /* Móvil: el zoom queda bajo la lista o la ficha; «Mi ubicación» va justo debajo del interruptor */
     @media (max-width: 768px) {
       .vv-locate-ctl.leaflet-bar { position: fixed; top: 120px; right: 14px; margin: 0; border-radius: 12px; overflow: hidden; z-index: 1200; }
-      body.mode-data .vv-locate-ctl.leaflet-bar { top: calc(env(safe-area-inset-top, 0px) + 160px); right: 10px; }
+      body.mode-data .vv-locate-ctl.leaflet-bar { top: calc(env(safe-area-inset-top, 0px) + 116px); right: 10px; }
       .vv-locate-btn { width: 40px; height: 40px; border-radius: 0; }
       .vv-locate-btn svg { width: 20px; height: 20px; }
     }
@@ -1063,25 +1068,30 @@
     }
 
     @media (max-width: 768px) {
-      /* Móvil: los botones de Data van en una fila propia bajo la cabecera, sin tapar el nombre */
+      /* Móvil: los botones de Data van juntos en una cápsula a la derecha, al lado de Ajustes */
       .data-top-bar {
-        top: calc(env(safe-area-inset-top, 0px) + 62px); left: 10px; right: 10px; height: auto;
+        top: calc(env(safe-area-inset-top, 0px) + 19px); left: auto; right: 58px; height: auto;
         background: transparent; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
         padding: 0; justify-content: flex-start; pointer-events: none;
       }
       .data-mobile-bar, .data-top-bar .data-collapsible { pointer-events: auto;
       }
       .data-mobile-bar {
-        display: flex; justify-content: flex-start; gap: 6px; max-width: 100%;
-        overflow-x: auto; scrollbar-width: none; padding: 6px 2px 4px;
-      }
-      .data-mobile-bar::-webkit-scrollbar { display: none; }
-      .mb-ico {
-        position: relative; flex: 0 0 auto; width: 38px; height: 38px; padding: 0; font-size: 16px;
-        background: var(--bg-glass); border: 1.5px solid var(--accent-border);
+        display: flex; justify-content: flex-end; gap: 0; padding: 2px;
+        background: var(--bg-glass); border: 1.5px solid var(--accent-border); border-radius: 999px;
         box-shadow: 0 3px 10px rgba(0, 0, 0, calc(0.45 * var(--sh-k)));
       }
-      .data-top-bar.expanded #btnDataMobileExpand, .mb-ico.ruler-active { background: var(--accent-soft); border-color: var(--accent); }
+      .mb-ico {
+        position: relative; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; font-size: 14px;
+        background: transparent !important; border: 0 !important; box-shadow: none !important; border-radius: 999px;
+      }
+      .mb-ico + .mb-ico { margin-left: 1px; }
+      .mb-ico:hover { background: var(--accent-soft); }
+      @media (max-width: 384px) {
+        .data-top-bar { top: calc(env(safe-area-inset-top, 0px) + 62px); right: 10px; }
+        .data-collapsible { top: calc(env(safe-area-inset-top, 0px) + 102px) !important; }
+      }
+      .data-top-bar.expanded #btnDataMobileExpand, .mb-ico.ruler-active { background: var(--accent-soft) !important; box-shadow: inset 0 0 0 1.5px var(--accent) !important; }
       .mb-badge {
         position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px;
         border-radius: 8px; font-size: 0.62rem; font-weight: 900; line-height: 16px;
@@ -1089,7 +1099,7 @@
       }
       .data-collapsible {
         display: none !important;
-        position: fixed; top: calc(env(safe-area-inset-top, 0px) + 112px); left: 10px; right: 10px;
+        position: fixed; top: calc(env(safe-area-inset-top, 0px) + 66px); left: 10px; right: 10px;
         flex-direction: column; align-items: stretch;
         background: var(--bg-glass); backdrop-filter: blur(14px);
         border: 1px solid var(--accent-border); border-radius: 16px;
