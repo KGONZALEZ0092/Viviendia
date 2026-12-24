@@ -132,7 +132,10 @@
   }
 
   // ---------- isócronas ----------
+  // La sección «A cuántos minutos» se ha quitado de la ficha (no se entendía): sin isócronas
+  const ISO_OFF = true;
   async function loadIso(fit) {
+    if (ISO_OFF) return;
     const p = point();
     const block = document.getElementById("isoBlock");
     if (!p || !block) return;
