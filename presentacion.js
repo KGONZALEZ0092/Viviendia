@@ -23,6 +23,8 @@
       #prOverlay svg:not(.qr svg) { color: currentColor; stroke: currentColor; }
       #prOverlay .pr-loc svg { color: #86efac; }
       #prOverlay .pr-top .btn-mini-pill { background: rgba(30,41,59,.9); color: #f8fafc; }
+      .pr-top-acts { display: flex; gap: 8px; align-items: center; }
+      .pr-top .pr-a4 { width: auto !important; padding: 0 12px !important; white-space: nowrap; }
       .pr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; background: rgba(2,6,23,.6); }
       .pr-top b { font-size: .95rem; } .pr-top span { font-size: .8rem; color: #94a3b8; }
       .pr-top .btn-mini-pill { color: #f8fafc; border-color: rgba(148,163,184,.5); }
@@ -106,6 +108,93 @@
       out.push({ key: "area", html: `<div class="pr-h2">Entorno y riesgos</div><div class="pr-two"><div id="prMap"></div><div id="prRisks"><div class="pr-muted">Consultando datos oficiales…</div></div></div>` });
       out.push({ key: "contact", html: contactHtml(it) });
       return out;
+    }
+
+    // ---------- Cartel A4 para el escaparate de la inmobiliaria ----------
+    function a4Html(it) {
+      const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
+      const photos = (it.photos || []).map((p) => (typeof p === "string" ? p : p?.url)).filter(Boolean).map(abs);
+      const f = it.features || {};
+      const rent = it.op === "alquilar";
+      const priceTxt = VV.formatPrice ? VV.formatPrice(it) : fmtEur(it.price);
+      const m2 = it.area ? it.price / it.area : null;
+      const loc = it.hideExactAddress ? it.zone || it.city : it.exactAddress || it.zone || it.city;
+      const P = window.VVPro?._p;
+      const a = P?.getAgent?.() || {};
+      const free = P?.currentPlan?.() === "free";
+      const brand = !free && (a.name || a.agency);
+      const color = (brand && /^#[0-9a-f]{6}$/i.test(a.color || "") ? a.color : "#15803d");
+      const url = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?anuncio=${encodeURIComponent(it.id)}`;
+      const qr = window.VVPro?.qrSvg ? window.VVPro.qrSvg(url, 170) : "";
+      const logo = window.VVPro?._p?.VV_LOGO_SVG || "";
+      const chips = [it.area ? `${fmtInt(it.area)} m²` : "", it.rooms ? `${it.rooms} ${it.rooms == 1 ? "habitación" : "habitaciones"}` : "", it.baths ? `${it.baths} ${it.baths == 1 ? "baño" : "baños"}` : "", f.planta && /^\s*(\d+|bajo|baja|ático|entresuelo|principal)/i.test(f.planta) ? `Planta ${f.planta}` : "", m2 && !rent ? `${fmtInt(Math.round(m2))} €/m²` : ""].filter(Boolean);
+      const desc = String(it.desc || "").replace(/\s+/g, " ").trim();
+      const short = desc.length > 300 ? `${desc.slice(0, 300).replace(/\s+\S*$/, "")}…` : desc;
+      const cee = String(f.cee || "").trim().toUpperCase().match(/^[A-G]/)?.[0];
+      const ceeCol = { A: "#00a651", B: "#4cb848", C: "#bfd730", D: "#fff200", E: "#fdb913", F: "#f37021", G: "#ed1c24" }[cee] || "#94a3b8";
+      const head = brand
+        ? `${a.logo ? `<img class="lg" src="${esc(a.logo)}" alt="">` : ""}<div><b>${esc(a.agency || a.name)}</b><span>${esc([a.agency && a.name ? a.name : "", a.phone].filter(Boolean).join(" · "))}</span></div>`
+        : `<span class="vv">${logo}</span><div><b>Viviendia</b><span>Portal inmobiliario y datos catastrales</span></div>`;
+      return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(it.title || "Anuncio")} · Cartel A4</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; background: #e5e7eb; font-family: Inter, Arial, sans-serif; color: #0f172a; }
+  .sheet { width: 210mm; height: 297mm; margin: 0 auto; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 6mm; padding: 7mm 10mm; border-bottom: 1.2mm solid ${color}; }
+  .brand { display: flex; align-items: center; gap: 4mm; } .brand b { display: block; font: 700 17pt "Space Grotesk", Arial; } .brand span { display: block; font-size: 9.5pt; color: #475569; }
+  .brand .lg { max-height: 16mm; max-width: 45mm; object-fit: contain; } .brand .vv svg { width: 14mm; height: 14mm; }
+  .op { font: 800 22pt "Space Grotesk", Arial; color: #fff; background: ${color}; padding: 2.5mm 7mm; border-radius: 3mm; text-transform: uppercase; letter-spacing: .5px; }
+  .top, .hero, .thumbs, .foot { flex-shrink: 0; } .hero { height: 86mm; background: #cbd5e1; overflow: hidden; } .hero img, .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; padding: 2mm 10mm 0; height: 32mm; }
+  .thumbs div { background: #cbd5e1; border-radius: 2mm; overflow: hidden; }
+  .body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 5mm 10mm 0; display: flex; flex-direction: column; gap: 3mm; }
+  .type { font-size: 10pt; font-weight: 800; color: ${color}; text-transform: uppercase; letter-spacing: .6px; }
+  h1 { margin: 0; font: 700 21pt/1.15 "Space Grotesk", Arial; }
+  .loc { font-size: 11pt; color: #475569; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6mm; margin-top: 1mm; }
+  .price { font: 700 34pt "Space Grotesk", Arial; color: ${color}; white-space: nowrap; }
+  .cee { display: flex; align-items: center; gap: 2mm; font-size: 9pt; color: #475569; text-align: right; }
+  .cee b { display: inline-flex; width: 11mm; height: 11mm; align-items: center; justify-content: center; border-radius: 2mm; background: ${ceeCol}; color: #0f172a; font: 800 18pt Arial; }
+  .chips { display: flex; flex-wrap: wrap; gap: 2mm; } .chips span { font-size: 11pt; font-weight: 700; border: .4mm solid #cbd5e1; border-radius: 99mm; padding: 1.2mm 4mm; }
+  .chips.ex span { font-weight: 600; font-size: 10pt; border-color: ${color}55; background: ${color}12; }
+  .desc { font-size: 10.5pt; line-height: 1.45; color: #1e293b; margin: 1mm 0 0; }
+  .foot { display: flex; align-items: center; gap: 6mm; padding: 5mm 10mm 7mm; margin-top: auto; border-top: .3mm solid #e2e8f0; }
+  .foot .qr svg { width: 34mm; height: 34mm; display: block; } .foot b { font: 700 14pt "Space Grotesk", Arial; display: block; } .foot p { margin: 1mm 0 0; font-size: 10pt; color: #475569; }
+  .ref { margin-left: auto; font-size: 8pt; color: #94a3b8; text-align: right; align-self: flex-end; }
+  .print-bar { display: none; }
+  @media screen { body { padding: 52px 0 24px; } .sheet { box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+    .print-bar { display: flex; position: fixed; top: 0; left: 0; right: 0; z-index: 9; justify-content: center; gap: 10px; padding: 9px; background: #111827; color: #fff; font: 600 13px system-ui, sans-serif; align-items: center; flex-wrap: wrap; }
+    .print-bar button { font: inherit; font-weight: 800; background: ${color}; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; } }
+  @media print { body { padding: 0; background: #fff; } .sheet { box-shadow: none; } }
+</style></head><body>
+<div class="sheet">
+  <div class="top"><div class="brand">${head}</div><div class="op">${rent ? "Se alquila" : "Se vende"}</div></div>
+  <div class="hero">${photos[0] ? `<img src="${esc(photos[0])}" alt="">` : ""}</div>
+  ${photos.length > 1 ? `<div class="thumbs">${photos.slice(1, 4).map((p) => `<div><img src="${esc(p)}" alt=""></div>`).join("")}</div>` : ""}
+  <div class="body">
+    <div class="type">${esc(it.type || "Vivienda")}</div>
+    <h1>${esc(it.title || it.type || "Vivienda")}</h1>
+    ${loc ? `<div class="loc">📍 ${esc(loc)}</div>` : ""}
+    <div class="row"><div class="price">${esc(priceTxt)}</div>${cee ? `<div class="cee">Certificado<br>energético <b>${cee}</b></div>` : ""}</div>
+    ${chips.length ? `<div class="chips">${chips.map((c) => `<span>${esc(c)}</span>`).join("")}</div>` : ""}
+    ${(it.extras || []).length ? `<div class="chips ex">${it.extras.slice(0, 6).map((x) => `<span>✓ ${esc(x)}</span>`).join("")}</div>` : ""}
+    ${short ? `<p class="desc">${esc(short)}</p>` : ""}
+  </div>
+  <div class="foot">
+    ${qr ? `<div class="qr">${qr}</div>` : ""}
+    <div><b>Escanea para ver todas las fotos</b><p>Ficha completa, análisis de la zona y contacto${brand && a.phone ? ` · Llámanos: ${esc(a.phone)}` : ""}</p></div>
+    <div class="ref">Ref. ${esc(String(it.id).slice(0, 18))}<br>${new Date().toLocaleDateString("es-ES")}</div>
+  </div>
+</div></body></html>`;
+    }
+    function printA4(it) {
+      const win = window.open("", "_blank");
+      const html = a4Html(it);
+      if (win && window.VVPro?._p?.printInWindow) { window.VVPro._p.printInWindow(win, html); return; }
+      if (win) { win.document.open(); win.document.write(html); win.document.close(); setTimeout(() => { try { win.print(); } catch (_) {} }, 800); return; }
+      VV.showToast?.("Tu navegador ha bloqueado la ventana del cartel: permite las ventanas emergentes para imprimirlo");
     }
 
     function contactHtml(it) {
@@ -217,12 +306,14 @@
       }
       el.innerHTML = `
         <div class="pr-top"><div><b>${esc(it.title || it.type || "Anuncio")}</b><br><span id="prCount"></span></div>
-          <button type="button" class="btn-mini-pill" id="prClose" aria-label="Salir de la presentación">✕</button></div>
+          <div class="pr-top-acts"><button type="button" class="btn-mini-pill pr-a4" id="prPrintA4" title="Imprime el anuncio en una hoja A4 para el escaparate">🖨️ Cartel A4</button>
+          <button type="button" class="btn-mini-pill" id="prClose" aria-label="Salir de la presentación">✕</button></div></div>
         <div class="pr-stage">${slides.map((s) => `<section class="pr-slide ${s.cls || ""}" style="${s.style || ""}">${s.html}</section>`).join("")}</div>
         <div class="pr-nav"><button type="button" class="arrow" id="prPrev" aria-label="Anterior">‹</button><div class="pr-dots">${slides.map((_, k) => `<button type="button" data-k="${k}" aria-label="Diapositiva ${k + 1}"></button>`).join("")}</div><button type="button" class="arrow" id="prNext" aria-label="Siguiente">›</button></div>`;
       el.hidden = false;
       document.body.classList.add("pr-open");
       $("#prClose", el).addEventListener("click", close);
+      $("#prPrintA4", el).addEventListener("click", () => printA4(it));
       $("#prPrev", el).addEventListener("click", () => go(idx - 1));
       $("#prNext", el).addEventListener("click", () => go(idx + 1));
       el.querySelectorAll(".pr-dots button").forEach((d) => d.addEventListener("click", () => go(+d.dataset.k)));
