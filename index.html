@@ -213,6 +213,7 @@
     }
     .area-lbl > span small { font-size: 9px; font-weight: 700; opacity: 0.75; margin-left: 1px; }
     .area-lbl.lbl-rent > span { border-color: #0ea5e9; }
+    .area-lbl.lbl-yield > span { border-color: #16a34a; }
 
     .theme-toggle-btn {
       width: 36px; height: 36px; border-radius: 999px;
@@ -2873,6 +2874,10 @@
           <div class="layers-group-title">Alquiler, mediana (€/m² al mes)</div>
           <span><i style="background:#1e3a8a"></i>&lt; 6</span><span><i style="background:#2563eb"></i>6–8</span><span><i style="background:#0ea5e9"></i>8–10</span><span><i style="background:#22c55e"></i>10–12</span><span><i style="background:#eab308"></i>12–14</span><span><i style="background:#f97316"></i>14–17</span><span><i style="background:#dc2626"></i>&gt; 17</span>
           <div class="layers-group-title" id="legendAlquilerZoom">Acércate al mapa para ver las secciones censales.</div>
+        </div>
+        <div class="layers-legend" id="legendRentab" hidden>
+          <div class="layers-group-title">Rentabilidad bruta del alquiler (% al año): alquiler oficial × 12 / valor tasado. Solo municipios con valor tasado oficial.</div>
+          <span><i style="background:#b91c1c"></i>&lt; 3</span><span><i style="background:#f97316"></i>3–3,5</span><span><i style="background:#eab308"></i>3,5–4</span><span><i style="background:#a3e635"></i>4–4,5</span><span><i style="background:#22c55e"></i>4,5–5</span><span><i style="background:#16a34a"></i>5–6</span><span><i style="background:#14532d"></i>&gt; 6</span>
         </div>
         <div class="layers-legend" id="legendRuido" hidden>
           <div class="layers-group-title">Ruido Lden (día-tarde-noche). En España solo hay datos de algunas ciudades y grandes ejes.</div>
@@ -7307,6 +7312,7 @@
         { key: "ruido_rail", group: "Ruido (mapa europeo, cobertura parcial)", label: "Ruido del ferrocarril (Lden)", note: "Agencia Europea de Medio Ambiente", color: "#b91c1c", make: () => new NoiseLayer("rail", { pane: "thematicPane", maxZoom: 20, attribution: "Ruido © EEA" }) },
         { key: "ruido_air", group: "Ruido (mapa europeo, cobertura parcial)", label: "Ruido de aeropuertos (Lden)", note: "Agencia Europea de Medio Ambiente", color: "#7f1d1d", make: () => new NoiseLayer("air", { pane: "thematicPane", maxZoom: 20, attribution: "Ruido © EEA" }) },
         { key: "alquiler", group: "Mercado", label: "Precio del alquiler (€/m²/mes)", note: "Índice del Ministerio por sección censal · visible al acercarte", color: "#0ea5e9", make: () => new RentLayer() },
+        { key: "rentab", group: "Mercado", label: "Rentabilidad del alquiler (%)", note: "Rentabilidad bruta: alquiler oficial frente a valor tasado · municipios > 25.000 hab.", color: "#16a34a", make: () => new YieldLayer() },
         { key: "precio", group: "Mercado", label: "Precio de la vivienda (€/m²)", note: "Valor tasado oficial (> 25.000 hab.) y estimación para el resto", color: "#f97316", make: () => new PriceLayer() },
         { key: "natura_es", group: "Medio natural (toda España)", label: "Red Natura 2000", note: "ZEC y ZEPA · Agencia Europea de Medio Ambiente", color: "#22c55e", make: () => new ArcGisExportLayer(EEA_NATURA, "0,1", { pane: "thematicPane", maxZoom: 20, attribution: "Red Natura 2000 © EEA" }) },
         { key: "natura", group: "Medio natural (Cataluña)", label: "Red Natura 2000 (detalle)", note: "ZEC y ZEPA", color: "#16a34a", make: () => new ArcGisExportLayer(DIBA_SITAC, "8", { pane: "thematicPane", maxZoom: 20, attribution: "© Diputació de Barcelona · Generalitat" }) },
@@ -7376,6 +7382,7 @@
         if (key === "radon") document.getElementById("legendRadon").hidden = !on;
         if (key === "precio") document.getElementById("legendPrecio").hidden = !on;
         if (key === "alquiler") document.getElementById("legendAlquiler").hidden = !on;
+        if (key === "rentab") document.getElementById("legendRentab").hidden = !on;
         if (key.startsWith("ruido_")) document.getElementById("legendRuido").hidden = !THEMATIC_LAYERS.some((d) => d.key.startsWith("ruido_") && (d.key === key ? on : state.dataLayers[d.key]));
         if (state.mode === "data") {
           if (on && !mainMap.hasLayer(lyr)) lyr.addTo(mainMap);
@@ -8179,6 +8186,67 @@
         }
       });
 
+      // ---------- Rentabilidad bruta del alquiler por municipio ----------
+      // Alquiler oficial (SERPAVI, mediana €/m²/mes) × 12 / valor tasado oficial (€/m²). Solo donde hay
+      // valor tasado oficial: en el resto el precio se estima a partir del propio alquiler y saldría circular.
+      const YIELD_BINS = [[3, "#b91c1c"], [3.5, "#f97316"], [4, "#eab308"], [4.5, "#a3e635"], [5, "#22c55e"], [6, "#16a34a"], [Infinity, "#14532d"]];
+      const yieldColor = (v) => (YIELD_BINS.find(([max]) => v < max) || YIELD_BINS[YIELD_BINS.length - 1])[1];
+      const fmtYield = (v) => `${v.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
+      async function yieldData() {
+        const [geo, alq] = await Promise.all([fetchJsonCached(`${DATA_BASE}precios_mapa.json`, 30000), fetchJsonCached(`${DATA_BASE}alquiler.json`)]);
+        const feats = [];
+        for (const f of geo.features || []) {
+          const p = f.properties;
+          const r = alq?.muni?.[p.c];
+          if (p.k !== "o" || !r?.vc || !p.v) continue;
+          feats.push({ type: "Feature", geometry: f.geometry, properties: { c: p.c, n: p.n, v: p.v, vc: r.vc, y: (r.vc * 12 * 100) / p.v, ry: r.y } });
+        }
+        return { type: "FeatureCollection", features: feats };
+      }
+      // Rentabilidad del municipio de un punto (para la ficha)
+      async function yieldAt(code) {
+        const d = await yieldData();
+        return d.features.find((f) => f.properties.c === code)?.properties || null;
+      }
+      const YieldLayer = L.Layer.extend({
+        initialize() { this._opacity = thematicOpacity; },
+        onAdd(map) {
+          this._group = L.layerGroup().addTo(map);
+          this._labels = L.layerGroup().addTo(map);
+          map.on("moveend", this._renderLabels, this);
+          yieldData().then((data) => {
+            if (!this._map) return;
+            this._geo = L.geoJSON(data, {
+              renderer: L.canvas({ pane: "thematicPane", padding: 0.3 }),
+              style: (f) => this._style(f),
+              onEachFeature: (f, l) => {
+                const p = f.properties;
+                if (CAN_HOVER) l.bindTooltip(`<strong>${esc(p.n)}</strong><br/>Rentabilidad bruta ≈ <b>${esc(fmtYield(p.y))}</b><br/>Alquiler ${esc(p.vc.toLocaleString("es-ES", { maximumFractionDigits: 2 }))} €/m²/mes · valor ${esc(fmtEur(p.v))}/m²<br/><span style="opacity:.75">Un piso de 80 m²: ≈ ${esc(fmtEur(p.vc * 80))}/mes de alquiler y ≈ ${esc(fmtEur(p.v * 80))} de valor</span>`, { sticky: true });
+              }
+            }).addTo(this._group);
+            if (!data.features.length) showToast("No hay datos de rentabilidad");
+            this._renderLabels();
+          }).catch(() => showToast("No se pudo cargar la capa de rentabilidad"));
+        },
+        onRemove(map) {
+          map.off("moveend", this._renderLabels, this);
+          map.removeLayer(this._group);
+          map.removeLayer(this._labels);
+          this._geo = null;
+        },
+        _renderLabels() {
+          const map = this._map;
+          if (!map || !this._geo) return;
+          if (map.getZoom() < 8) { this._labels.clearLayers(); return; }
+          renderAreaLabels(map, this._labels, this._geo.getLayers(), (p) => esc(fmtYield(p.y)), "lbl-yield", 46, 18);
+        },
+        getAttribution() { return "Rentabilidad: Viviendia con datos del Ministerio de Vivienda (SERPAVI y valor tasado)"; },
+        _style(f) {
+          return { color: "#f8fafc", weight: 1, opacity: this._opacity * 0.7, fillColor: yieldColor(f.properties.y), fillOpacity: this._opacity * 0.75 };
+        },
+        setOpacity(o) { this._opacity = o; this._geo?.setStyle((f) => this._style(f)); }
+      });
+
       // Provincia (código INE) → nombre de la comunidad en las tablas del INE (IPV)
       const PROV_CCAA = {};
       Object.entries({
@@ -8583,6 +8651,11 @@
             html += afRow("Rentabilidad bruta", `${esc(fmtDec(yieldPct))} % anual (alquiler estimado / valor aproximado)`);
             report.push(["Rentabilidad bruta", `${fmtDec(yieldPct)} %`]);
           }
+        }
+        const my = codes?.muni ? await yieldAt(codes.muni).catch(() => null) : null;
+        if (my) {
+          html += afRow("Rentabilidad media del municipio", `${esc(fmtYield(my.y))} anual · ${esc(my.n)} (alquiler oficial / valor tasado)`);
+          report.push(["Rentabilidad media del municipio", fmtYield(my.y)]);
         }
         html += `<div class="afeccion-row muted">Alquiler: índice de referencia del Ministerio de Vivienda (SERPAVI), mediana de los contratos de vivienda habitual declarados a Hacienda en ${esc(String(d.y))}.</div>`;
         return { html, report };
