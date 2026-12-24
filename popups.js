@@ -7,7 +7,7 @@
   ];
   // Ventanas que se pueden mover y la zona por la que se agarran
   const BOXES = [
-    { box: ".modal-box", handle: ":scope > :first-child" },
+    { box: ".modal-box:not(#listingModalContent)", handle: ":scope > :first-child" },
     { box: ".pro-box", handle: ".pro-head" },
     { box: ".set-box", handle: ".set-head" },
     { box: "#layersPanel", handle: ".layers-panel-head" },
