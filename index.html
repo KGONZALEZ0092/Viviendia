@@ -5981,6 +5981,7 @@
       // el mismo que usa el bloque de mercado; si aquí no hay índice, se indica que es un supuesto del 5,2 %.
       function updateQuickValuation(supM2) {
         if (supM2 && supM2 > 0) state.valSup = supM2;
+        setTimeout(refreshValorAprox, 0);
         const sup = state.catastro && state.valSup > 0 ? state.valSup : null;
         const pm2 = state.market?.price || null;
         const re = state.rentEst;
@@ -8204,6 +8205,33 @@
         setText("marketBadge", "…");
       }
 
+      // «Valor aproximado» de la ficha: superficie construida × valor tasado de la zona.
+      // Se recalcula cuando llega o cambia la superficie (Catastro lento, edificio con varios pisos…)
+      function valorAproxHtml() {
+        const pm2 = state.market?.price;
+        if (!pm2) return "";
+        const cat = state.catastro;
+        const range = (v, sup, extra) => `<strong>${esc(fmtEur(Math.round(v / 1000) * 1000))}</strong> (${esc(fmtEur(Math.round(v * 0.9 / 1000) * 1000))} – ${esc(fmtEur(Math.round(v * 1.1 / 1000) * 1000))}) · ${esc(fmtInt(Math.round(sup)))} m² × ${esc(fmtEur(pm2))}/m²${extra || ""}`;
+        if (state.valSup > 0) return afRow("Valor aproximado", range(state.valSup * pm2, state.valSup));
+        if (!cat) {
+          return state.noParcel ? "" : afRow("Valor aproximado", `<span class="muted">Falta la superficie construida: el Catastro no ha respondido. Se calculará en cuanto llegue.</span>`);
+        }
+        const units = cat.units || [];
+        if (units.length > 1) {
+          const total = units.reduce((a, u) => a + (u.sfc || 0), 0) || cat.building?.area || 0;
+          return total > 0
+            ? afRow("Valor aproximado del edificio", range(total * pm2, total, ` · ${esc(fmtInt(units.length))} inmuebles (incluye garajes, trasteros y locales)`)) +
+              `<div class="afeccion-row muted">Elige un piso en la lista de inmuebles para ver su valor aproximado.</div>`
+            : afRow("Valor aproximado", `<span class="muted">Elige un piso en la lista de inmuebles para calcularlo.</span>`);
+        }
+        const land = cat.parcel?.area || cat.parcel?.sup || null;
+        return afRow("Valor aproximado", `<span class="muted">${land ? `Parcela sin superficie construida (solar o finca rústica)` : `El Catastro no da superficie construida para este inmueble`}: el valor tasado de vivienda no sirve para calcularlo. Para suelo hace falta una tasación.</span>`);
+      }
+      function refreshValorAprox() {
+        const slot = document.getElementById("mktValorSlot");
+        if (slot) { slot.innerHTML = valorAproxHtml(); window.VVIcons?.apply?.(slot); }
+      }
+
       async function loadMarket(lat, lng) {
         const seq = ++marketSeq;
         const list = document.getElementById("marketList");
@@ -8258,11 +8286,8 @@
             const calcPm2 = document.getElementById("calcPrecioM2");
             if (calcPm2) calcPm2.value = Math.round(zone.price);
             updateQuickValuation(state.valSup || null);
-            const sup = state.valSup;
-            if (sup > 0) {
-              const v = sup * zone.price;
-              html += afRow("Valor aproximado", `<strong>${esc(fmtEur(Math.round(v / 1000) * 1000))}</strong> (${esc(fmtEur(Math.round(v * 0.9 / 1000) * 1000))} – ${esc(fmtEur(Math.round(v * 1.1 / 1000) * 1000))}) · ${esc(fmtInt(Math.round(sup)))} m² × ${esc(fmtEur(zone.price))}/m²`);
-            }
+            // Se rellena (y se actualiza) aparte: la superficie puede llegar después o cambiar al elegir un piso
+            html += `<div id="mktValorSlot">${valorAproxHtml()}</div>`;
           }
           const valorAprox = zone && state.valSup > 0 ? state.valSup * zone.price : 0;
           const rent = await rentRows(lat, lng, codes, valorAprox).catch(() => null);
