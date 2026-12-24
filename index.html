@@ -730,8 +730,17 @@
     .pr-card .pr-demo { display: inline-block; font-size: 0.64rem; font-weight: 800; color: var(--tx-warn); border: 1px solid rgba(245,158,11,0.6); border-radius: 6px; padding: 0 5px; margin-left: 4px; }
     .pr-empty { font-size: 0.8rem; color: var(--tx-mute); line-height: 1.5; padding: 8px 2px; }
     @media (max-width: 768px) {
-      body.search-map-active:not(.mode-data) .portal-results { left: 8px; right: 8px; width: auto; top: auto; bottom: 66px; max-height: 42vh; }
-      body.search-map-active:not(.mode-data) .portal-results.collapsed { max-height: none; }
+      /* Móvil: «Ver mapa» = panel compacto abajo; «Ver lista» = página completa sobre el mapa */
+      body.search-map-active:not(.mode-data) .portal-results { left: 0; right: 0; width: auto; top: 0; bottom: 0; max-height: none;
+        border-radius: 0; border: 0; padding: calc(env(safe-area-inset-top, 0px) + 62px) 14px calc(env(safe-area-inset-bottom, 0px) + 78px); z-index: 1440; background: var(--s-2); }
+      body.search-map-active:not(.mode-data) .portal-results.collapsed { left: 8px; right: 8px; top: auto; bottom: 66px; padding: 12px; border: 1.5px solid var(--accent-border); border-radius: 16px; background: rgba(var(--s0-rgb), 0.96); z-index: 1300; }
+      .portal-results:not(.collapsed) .pr-list { flex: 1; }
+      .portal-results:not(.collapsed) .pr-card { grid-template-columns: 1fr; padding: 0; overflow: hidden; gap: 0; flex-shrink: 0; }
+      .portal-results:not(.collapsed) .pr-card img { width: 100%; height: 190px; border-radius: 0; }
+      .portal-results:not(.collapsed) .pr-card > div { padding: 10px 12px 12px; }
+      .portal-results:not(.collapsed) .pr-card b { font-size: 1.12rem; }
+      .portal-results:not(.collapsed) .pr-toggle { border-color: var(--accent); color: var(--accent); }
+      body.pr-list-page .map-floating-controls, body.pr-list-page .vv-locate-ctl { display: none !important; }
     }
     .portal-results.collapsed .pr-list { display: none; }
 
@@ -2619,13 +2628,13 @@
     </div>
   </div>
 
-  <aside id="portalResults" class="portal-results" aria-label="Resultados de la búsqueda">
+  <aside id="portalResults" class="portal-results collapsed" aria-label="Resultados de la búsqueda">
     <div class="pr-head">
       <div class="pr-ops" role="tablist" aria-label="Operación">
         <button type="button" class="pr-op active" data-pr-op="comprar">Comprar</button>
         <button type="button" class="pr-op" data-pr-op="alquilar">Alquilar</button>
       </div>
-      <button type="button" class="pr-toggle" id="btnPrToggle" aria-expanded="true">Ocultar lista</button>
+      <button type="button" class="pr-toggle" id="btnPrToggle" aria-expanded="false">☰ Ver lista</button>
     </div>
     <form class="pr-search" id="prSearchForm">
       <input type="search" id="prQuery" class="p-input" placeholder="Buscar otra zona (ej. Córdoba)" aria-label="Buscar zona" />
@@ -4181,7 +4190,7 @@
             iconAnchor: [46, 16]
           });
           const marker = L.marker([item.lat, item.lng], { icon, zIndexOffset: isFav ? 500 : 0 });
-          marker.on("click", () => openListingDetail(item.id));
+          marker.on("click", () => (window.VVSheet?.mob() ? window.VVSheet.open(item) : openListingDetail(item.id)));
           marker.addTo(listingsLayerGroup);
         });
       }
@@ -5262,7 +5271,10 @@
       document.getElementById("btnPrToggle")?.addEventListener("click", (e) => {
         const box = document.getElementById("portalResults");
         const collapsed = box.classList.toggle("collapsed");
-        e.currentTarget.textContent = collapsed ? "Ver lista" : "Ocultar lista";
+        e.currentTarget.textContent = collapsed ? "☰ Ver lista" : "🗺️ Ver mapa";
+        window.VVIcons?.apply?.(e.currentTarget);
+        document.body.classList.toggle("pr-list-page", !collapsed);
+        if (!collapsed) { window.VVSheet?.close(); document.getElementById("prList")?.scrollTo(0, 0); }
         e.currentTarget.setAttribute("aria-expanded", String(!collapsed));
       });
       document.getElementById("inpPortalQuery")?.addEventListener("keydown", (e) => {
@@ -9331,6 +9343,7 @@
   <script src="./presentacion.js"></script>
   <script src="./ortofotos.js"></script>
   <script src="./suelo.js"></script>
+  <script src="./hoja.js"></script>
   <script src="./traducir.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>

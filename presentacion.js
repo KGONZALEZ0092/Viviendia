@@ -45,8 +45,8 @@
       .pr-thumbs img { width: 96px; height: 64px; object-fit: cover; border-radius: 8px; opacity: .55; cursor: pointer; flex: 0 0 auto; border: 2px solid transparent; }
       .pr-thumbs img.on { opacity: 1; border-color: #86efac; }
       .pr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-      .pr-card { background: rgba(30,41,59,.75); border: 1px solid rgba(148,163,184,.25); border-radius: 16px; padding: 14px 16px; }
-      .pr-card small { display: block; color: #94a3b8; font-size: .8rem; } .pr-card b { display: block; font-size: 1.35rem; margin-top: 2px; } .pr-card em { display: block; font-style: normal; color: #94a3b8; font-size: .8rem; margin-top: 2px; }
+      #prOverlay .pr-card { background: rgba(30,41,59,.75); border: 1px solid rgba(148,163,184,.25); border-radius: 16px; padding: 14px 16px; }
+      #prOverlay .pr-card small { display: block; color: #94a3b8; font-size: .8rem; } #prOverlay .pr-card b { display: block; font-size: 1.35rem; margin-top: 2px; } #prOverlay .pr-card em { display: block; font-style: normal; color: #94a3b8; font-size: .8rem; margin-top: 2px; }
       .pr-desc { color: #e2e8f0; line-height: 1.55; margin-top: 14px; max-width: 900px; white-space: pre-line; }
       .pr-gauge { position: relative; height: 16px; border-radius: 999px; background: linear-gradient(90deg, #22c55e, #eab308 55%, #ef4444); margin: 26px 0 8px; }
       .pr-gauge i { position: absolute; top: -8px; width: 4px; height: 32px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #0b1020; }
