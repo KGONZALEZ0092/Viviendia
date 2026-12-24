@@ -8224,8 +8224,13 @@
               `<div class="afeccion-row muted">Elige un piso en la lista de inmuebles para ver su valor aproximado.</div>`
             : afRow("Valor aproximado", `<span class="muted">Elige un piso en la lista de inmuebles para calcularlo.</span>`);
         }
-        const land = cat.parcel?.area || cat.parcel?.sup || null;
-        return afRow("Valor aproximado", `<span class="muted">${land ? `Parcela sin superficie construida (solar o finca rústica)` : `El Catastro no da superficie construida para este inmueble`}: el valor tasado de vivienda no sirve para calcularlo. Para suelo hace falta una tasación.</span>`);
+        const land = cat.parcel?.area || null;
+        if (land > 0 && cat.clase !== "RU" && window.VVSuelo) {
+          // Solar urbano: valor del suelo por el método residual (suelo.js)
+          window.VVSuelo.kick();
+          return `<div id="sueloSlot"><div class="afeccion-row muted">Calculando el valor del suelo…</div></div>`;
+        }
+        return afRow("Valor aproximado", `<span class="muted">${land ? (cat.clase === "RU" ? `Finca rústica sin construcciones: el valor tasado de vivienda no sirve y el suelo rústico se valora por su uso agrario. Hace falta una tasación.` : `Parcela sin superficie construida`) : `El Catastro no da superficie construida para este inmueble`}.</span>`);
       }
       function refreshValorAprox() {
         const slot = document.getElementById("mktValorSlot");
@@ -9325,6 +9330,7 @@
   <script src="./zona-informe.js"></script>
   <script src="./presentacion.js"></script>
   <script src="./ortofotos.js"></script>
+  <script src="./suelo.js"></script>
   <script src="./traducir.js"></script>
   <script src="./app.js"></script>
   <script src="./portal.js"></script>
