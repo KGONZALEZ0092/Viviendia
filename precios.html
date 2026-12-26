@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viviendia para agentes inmobiliarios · Planes y precios</title>
+<meta name="description" content="Ficha catastral, informes con tu marca, prospección, cartera, agenda y captación para agentes inmobiliarios. Prueba gratis 14 días.">
+<meta property="og:title" content="Viviendia para agentes inmobiliarios">
+<meta property="og:description" content="Datos públicos del Catastro, informes con tu marca, prospección y captación. Prueba gratis 14 días.">
+<style>
+  :root { --g: #15803d; --g2: #166534; --ink: #0f172a; --mute: #475569; --line: #e2e8f0; --bg: #f8fafc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--g); }
+  .in { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+  header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header .in { display: flex; align-items: center; justify-content: space-between; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 1.25rem; color: var(--g); text-decoration: none; }
+  .btn { display: inline-block; text-decoration: none; font-weight: 800; border-radius: 12px; padding: 12px 20px; border: 2px solid var(--g); color: var(--g); background: #fff; }
+  .btn.p { background: var(--g); color: #fff; }
+  .btn.sm { padding: 8px 14px; font-size: 0.9rem; }
+  .hero { padding: 64px 0 40px; text-align: center; }
+  .hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; margin: 0 0 14px; letter-spacing: -0.03em; }
+  .hero p { font-size: 1.15rem; color: var(--mute); max-width: 720px; margin: 0 auto 24px; }
+  .hero .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .hero small { display: block; margin-top: 10px; color: var(--mute); }
+  h2 { font-size: 1.8rem; text-align: center; margin: 56px 0 8px; letter-spacing: -0.02em; }
+  .sub { text-align: center; color: var(--mute); margin: 0 0 24px; }
+  .feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .f { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .f .ic { font-size: 1.8rem; }
+  .f b { display: block; margin: 6px 0 4px; font-size: 1.05rem; }
+  .f span { color: var(--mute); font-size: 0.93rem; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; align-items: stretch; }
+  .plan { background: #fff; border: 2px solid var(--line); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; }
+  .plan.star { border-color: var(--g); box-shadow: 0 10px 30px rgba(21, 128, 61, 0.15); position: relative; }
+  .plan.star::before { content: "Recomendado"; position: absolute; top: -12px; left: 24px; background: var(--g); color: #fff; font-size: 0.75rem; font-weight: 800; padding: 2px 10px; border-radius: 99px; }
+  .plan h3 { margin: 0; font-size: 1.3rem; }
+  .price { font-size: 2rem; font-weight: 900; margin: 8px 0 2px; }
+  .plan .note { color: var(--mute); font-size: 0.88rem; min-height: 1.4em; }
+  .plan ul { padding: 0; list-style: none; margin: 16px 0 20px; flex: 1; }
+  .plan li { padding: 5px 0 5px 26px; position: relative; font-size: 0.95rem; }
+  .plan li::before { content: "✓"; position: absolute; left: 0; color: var(--g); font-weight: 900; }
+  .plan .btn { text-align: center; }
+  .faq { max-width: 780px; margin: 0 auto; }
+  details { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+  summary { font-weight: 800; cursor: pointer; }
+  details p { color: var(--mute); margin: 8px 0 0; }
+  .band { background: var(--g); color: #fff; text-align: center; padding: 44px 20px; margin-top: 60px; }
+  .band h2 { margin: 0 0 10px; color: #fff; }
+  .band .btn { background: #fff; color: var(--g); border-color: #fff; }
+  footer { text-align: center; color: var(--mute); font-size: 0.85rem; padding: 24px 0 36px; }
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif!important} h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-0.01em}</style>
+</head>
+<body>
+<header><div class="in">
+  <a class="brand" href="./"><svg viewBox="0 0 120 120" width="34" height="34" fill="none" aria-hidden="true"><polygon points="60,64 98,82 60,100 22,82" stroke="#15803d" stroke-width="5" stroke-linejoin="round"/><path d="M36 57 L60 35 L84 57 V79 H67 V63 H53 V79 H36 Z" fill="#fff" stroke="#15803d" stroke-width="6" stroke-linejoin="round"/><circle cx="22" cy="82" r="6" fill="#0f172a"/><circle cx="98" cy="82" r="6" fill="#0f172a"/><circle cx="60" cy="100" r="6" fill="#0f172a"/></svg>Viviendia</a>
+  <a class="btn sm p" href="./?oficina=plan" data-trial>Probar gratis</a>
+</div></header>
+
+<section class="hero in">
+  <h1>Todo lo que necesitas para captar y vender,<br>con datos oficiales</h1>
+  <p>Ficha catastral completa, informes de valoración con tu marca, prospección de edificios y solares, cartera, agenda y captación de propietarios. Desde el móvil o el ordenador.</p>
+  <div class="cta"><a class="btn p" href="./?oficina=plan" data-trial>🎁 Probar Pro <span data-days>14</span> días gratis</a><a class="btn" href="./">Ver el visor gratis</a></div>
+  <small>Sin tarjeta. Al terminar la prueba sigues con el plan Gratis si no contratas.</small>
+</section>
+
+<section class="in">
+  <h2>Pensado para el día a día del agente</h2>
+  <p class="sub">Cada función ahorra tiempo o te trae un encargo.</p>
+  <div class="feats">
+    <div class="f"><div class="ic">🗺️</div><b>Ficha catastral al instante</b><span>Superficie, año, usos, fachada, inundabilidad, radón, ruido, urbanismo y servicios cercanos de cualquier parcela.</span></div>
+    <div class="f"><div class="ic">📄</div><b>Informe de valoración con tu marca</b><span>Eliges qué secciones imprimir. Comparables, precios de la zona y certificado energético incluidos.</span></div>
+    <div class="f"><div class="ic">🎯</div><b>Prospección y solares</b><span>Edificios antiguos, casas grandes, edificios de un solo dueño y solares sin edificar en la zona que miras.</span></div>
+    <div class="f"><div class="ic">✉️</div><b>Cartas de captación</b><span>Una carta por edificio con la dirección del Catastro y un QR a tu valorador online.</span></div>
+    <div class="f"><div class="ic">🏠</div><b>Widget «¿Cuánto vale tu casa?»</b><span>Para tu web: el propietario obtiene una estimación y te deja su contacto.</span></div>
+    <div class="f"><div class="ic">📤</div><b>Fichas por WhatsApp y cartel con QR</b><span>Comparte una ficha con tu contacto y mira cuántas veces se ha abierto.</span></div>
+    <div class="f"><div class="ic">💼</div><b>Cartera, compradores y agenda</b><span>Estados, documentos, historial, citas con recordatorio y avisos de inmuebles que encajan.</span></div>
+    <div class="f"><div class="ic">✍️</div><b>Hoja de visita firmada</b><span>El comprador firma con el dedo en tu móvil y queda guardada en el historial.</span></div>
+  </div>
+
+  <h2>Planes</h2>
+  <p class="sub">Precios sin permanencia. IVA no incluido.</p>
+  <div class="plans">
+    <div class="plan"><h3>Gratis</h3><div class="price">0 €</div><div class="note">Para siempre</div>
+      <ul><li>Visor catastral y todas las capas</li><li>Portal: publica y busca anuncios</li><li>Calculadoras de gastos, hipoteca y rentabilidad</li><li>Informe y fichas con la marca de Viviendia</li></ul>
+      <a class="btn" href="./">Empezar</a></div>
+    <div class="plan star"><h3>Pro · agente</h3><div class="price" data-price="pro">29 €/mes</div><div class="note"><span data-days>14</span> días gratis, sin tarjeta</div>
+      <ul><li>Todo lo del plan Gratis</li><li>Informes, fichas y carteles con tu marca</li><li>Prospección, solares y cartas de captación</li><li>Cartera, compradores, agenda e historial</li><li>Hoja de visita firmada</li><li>Widget de captación y avisos por email</li></ul>
+      <a class="btn p" href="./?oficina=plan" data-trial>Probar gratis</a></div>
+    <div class="plan"><h3>Agencia</h3><div class="price" data-price="agencia">79 €/mes</div><div class="note">Para equipos</div>
+      <ul><li>Todo lo de Pro</li><li>Varios agentes con cartera y agenda compartidas</li><li>Marca de la agencia en todo</li></ul>
+      <a class="btn" href="./?oficina=plan">Contratar</a></div>
+  </div>
+
+  <h2>Preguntas frecuentes</h2>
+  <div class="faq">
+    <details><summary>¿De dónde salen los datos?</summary><p>De fuentes públicas oficiales: Dirección General del Catastro, IGN, Ministerio para la Transición Ecológica, Consejo de Seguridad Nuclear, INE, Ministerio de Vivienda y organismos autonómicos. Nunca mostramos datos de titulares.</p></details>
+    <details><summary>¿Las valoraciones son una tasación?</summary><p>No. Son estimaciones orientativas a partir de estadísticas públicas y comparables, útiles para preparar una visita o un encargo. No sustituyen una tasación oficial.</p></details>
+    <details><summary>¿Necesito instalar algo?</summary><p>No. Funciona en el navegador del móvil, la tableta o el ordenador.</p></details>
+    <details><summary>¿Qué pasa al terminar la prueba?</summary><p>Si no contratas, tu cuenta pasa al plan Gratis. Tu cartera y tus contactos siguen guardados y vuelves a tenerlos al contratar.</p></details>
+    <details><summary>¿Puedo cancelar cuando quiera?</summary><p>Sí. Sin permanencia: mantienes el acceso hasta el final del periodo pagado.</p></details>
+    <details><summary>¿Y la protección de datos de mis clientes?</summary><p>Tus datos y los de tus clientes solo los ves tú (y tu agencia, si la creas). Consulta la <a href="privacidad.html">política de privacidad</a>.</p></details>
+  </div>
+</section>
+
+<section class="band">
+  <h2>Pruébalo en tu zona</h2>
+  <p>Abre el visor, pincha una parcela de tu barrio y prepara tu primer informe en dos minutos.</p>
+  <a class="btn" href="./?oficina=plan" data-trial>🎁 Empezar la prueba gratis</a>
+</section>
+
+<footer>Viviendia · <a href="aviso-legal.html">Aviso legal</a> · <a href="privacidad.html">Privacidad</a></footer>
+<script src="config.js"></script>
+<script>
+  (function () {
+    const C = window.VIVIENDIA_CONFIG || {};
+    const P = C.prices || {};
+    document.querySelectorAll("[data-price]").forEach((el) => { if (P[el.dataset.price]) el.textContent = P[el.dataset.price]; });
+    document.querySelectorAll("[data-days]").forEach((el) => { el.textContent = C.trialDays || 14; });
+  })();
+</script>
+<script src="./icons.js"></script>
+</body>
+</html>

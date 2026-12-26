@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Darse de baja de los avisos · Viviendia</title>
+<link rel="stylesheet" href="legal.css">
+</head>
+<body>
+<header><div class="in"><a class="brand" href="./">🏠 Viviendia</a><nav><a href="privacidad.html">Privacidad</a></nav></div></header>
+<main>
+  <h1>Avisos por email</h1>
+  <div class="box" id="msg">Procesando tu baja…</div>
+</main>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script>
+(async function () {
+  const msg = document.getElementById("msg");
+  const qs = new URLSearchParams(location.search);
+  // ?t= aviso de un agente a su comprador · ?s= aviso de una búsqueda guardada en el portal
+  const isSearch = qs.has("s");
+  const isWatch = qs.has("w");
+  const t = qs.get(isWatch ? "w" : isSearch ? "s" : "t") || "";
+  const CFG = window.VIVIENDIA_CONFIG || {};
+  if (!/^[0-9a-f-]{36}$/i.test(t)) { msg.textContent = "El enlace de baja no es válido. Copia el enlace completo del email."; return; }
+  try {
+    const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false } });
+    const { data, error } = await sb.rpc(isWatch ? "unsubscribe_price_watch" : isSearch ? "unsubscribe_saved_search" : "unsubscribe_buyer_alerts", { p_token: t });
+    if (error) throw error;
+    msg.innerHTML = data
+      ? (isWatch ? "✓ <strong>Hecho.</strong> Ya no te avisaremos de las bajadas de precio de este anuncio." : isSearch ? "✓ <strong>Te has dado de baja.</strong> No recibirás más emails de esta búsqueda guardada. Puedes volver a activarlos en Viviendia, en «🔔 Guardar búsqueda»."
+        : "✓ <strong>Te has dado de baja.</strong> No recibirás más avisos de inmuebles por email. Si cambias de idea, pídeselo a tu agente.")
+      : "No hemos encontrado esta suscripción. Puede que ya te hubieras dado de baja.";
+  } catch (_) {
+    msg.textContent = "No se ha podido completar la baja ahora mismo. Vuelve a intentarlo en unos minutos o responde al email pidiendo la baja.";
+  }
+})();
+</script>
+<script src="./icons.js"></script>
+</body>
+</html>

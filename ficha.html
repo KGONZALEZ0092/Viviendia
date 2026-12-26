@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ficha del inmueble · Viviendia</title>
+<meta name="description" content="Ficha del inmueble con datos del Catastro, precios de la zona y servicios cercanos.">
+<meta property="og:title" content="Ficha del inmueble · Viviendia">
+<meta property="og:description" content="Datos del Catastro, precios de la zona y servicios cercanos.">
+<meta property="og:type" content="website">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+  :root { --brand: #15803d; --ink: #0f172a; --mute: #64748b; --line: #e2e8f0; --bg: #f1f5f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 86px; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 14px; }
+  header { background: #fff; border-bottom: 3px solid var(--brand); }
+  header .wrap { display: flex; align-items: center; gap: 12px; min-height: 64px; padding-top: 8px; padding-bottom: 8px; }
+  header img.logo { max-height: 44px; max-width: 140px; object-fit: contain; }
+  .brand-name { font-weight: 900; font-size: 1.15rem; color: var(--brand); line-height: 1.15; }
+  .brand-sub { font-size: 0.8rem; color: var(--mute); }
+  .hero { background: #fff; border-radius: 16px; margin: 14px 0; overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+  .hero img.fach { width: 100%; max-height: 360px; object-fit: cover; display: block; background: #e2e8f0; }
+  .hero .in { padding: 14px 16px 16px; }
+  .tag { display: inline-block; background: var(--brand); color: #fff; font-size: 0.72rem; font-weight: 800; padding: 2px 8px; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.04em; }
+  h1 { font-size: 1.4rem; margin: 6px 0 2px; line-height: 1.25; }
+  .addr { color: var(--mute); }
+  .price { font-size: 1.9rem; font-weight: 900; color: var(--brand); margin-top: 8px; }
+  .price small { font-size: 0.9rem; color: var(--mute); font-weight: 600; }
+  .est { margin-top: 8px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 8px 10px; font-size: 0.9rem; }
+  .note { margin-top: 10px; white-space: pre-line; }
+  .card { background: #fff; border-radius: 16px; padding: 14px 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+  .card h2 { font-size: 1rem; margin: 0 0 8px; color: var(--brand); }
+  .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+  .row span { color: var(--mute); }
+  .row b { text-align: right; }
+  .src { font-size: 0.75rem; color: var(--mute); margin-top: 6px; }
+  .rc { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; letter-spacing: 0.04em; }
+  #map { height: 240px; border-radius: 12px; }
+  .contact { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08); }
+  .contact .wrap { display: flex; gap: 8px; padding: 0; }
+  .contact a { flex: 1; text-align: center; text-decoration: none; font-weight: 800; padding: 12px 8px; border-radius: 12px; border: 2px solid var(--brand); color: var(--brand); font-size: 0.95rem; }
+  .contact a.wa { background: #16a34a; border-color: #16a34a; color: #fff; }
+  .contact a.main { background: var(--brand); color: #fff; }
+  footer { text-align: center; color: var(--mute); font-size: 0.78rem; padding: 14px 0 20px; }
+  footer a { color: var(--mute); }
+  .msg { text-align: center; padding: 60px 20px; color: var(--mute); }
+  @media (max-width: 560px) { .rows { grid-template-columns: 1fr; } h1 { font-size: 1.2rem; } .price { font-size: 1.6rem; } }
+  @media print { .contact { display: none; } body { padding: 0; background: #fff; } }
+</style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif!important} h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-0.01em}</style>
+</head>
+<body>
+<header><div class="wrap" id="brand"></div></header>
+<main class="wrap" id="app"><div class="msg">Cargando la ficha…</div></main>
+<div class="contact" id="contact" hidden><div class="wrap" id="contactIn"></div></div>
+<footer class="wrap">
+  Datos públicos de la Dirección General del Catastro, IGN, MITECO, INE y Ministerio de Vivienda. Los valores son estimaciones orientativas, no una tasación oficial.<br>
+  <a href="./">Generado con Viviendia</a> · <a href="privacidad.html">Privacidad</a> · <a href="aviso-legal.html">Aviso legal</a>
+</footer>
+<script src="config.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script>
+(function () {
+  "use strict";
+  const CFG = window.VIVIENDIA_CONFIG || {};
+  const FACHADA = "https://ovc.catastro.meh.es/OVCServWeb/OVCWcfLibres/OVCFotoFachada.svc/RecuperarFotoFachadaGet?ReferenciaCatastral=";
+  const LOGO = '<svg viewBox="0 0 120 120" width="44" height="44" fill="none" aria-hidden="true"><polygon points="60,64 98,82 60,100 22,82" stroke="#15803d" stroke-width="5" stroke-linejoin="round"/><path d="M36 57 L60 35 L84 57 V79 H67 V63 H53 V79 H36 Z" fill="#fff" stroke="#15803d" stroke-width="6" stroke-linejoin="round"/><circle cx="22" cy="82" r="6" fill="#0f172a"/><circle cx="98" cy="82" r="6" fill="#0f172a"/><circle cx="60" cy="100" r="6" fill="#0f172a"/></svg>';
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const eur = (n) => `${fmt(n)} €`;
+  const app = document.getElementById("app");
+
+  function fromB64u(s) {
+    const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function decodeHash(h) {
+    const kind = h[0], bytes = fromB64u(h.slice(1));
+    if (kind === "z") {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return JSON.parse(await new Response(stream).text());
+    }
+    if (kind === "j") return JSON.parse(new TextDecoder().decode(bytes));
+    throw new Error("Formato desconocido");
+  }
+  async function load() {
+    const id = new URLSearchParams(location.search).get("id");
+    if (id) {
+      if (!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase)) throw new Error("Servicio no disponible");
+      const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false } });
+      const { data, error } = await sb.rpc("get_shared_sheet", { p_id: id });
+      if (error) throw error;
+      if (!data) throw new Error("not-found");
+      return data;
+    }
+    const h = location.hash.slice(1);
+    if (h) return decodeHash(h);
+    throw new Error("not-found");
+  }
+
+  const rowsHtml = (rows) => `<div class="rows">${rows.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`;
+  const section = (title, rows, src) => (rows && rows.length ? `<section class="card"><h2>${esc(title)}</h2>${rowsHtml(rows)}${src ? `<div class="src">${esc(src)}</div>` : ""}</section>` : "");
+  const waNumber = (p) => {
+    let d = String(p || "").replace(/[^\d+]/g, "");
+    if (d.startsWith("+")) return d.slice(1);
+    if (d.startsWith("00")) return d.slice(2);
+    if (/^[6789]\d{8}$/.test(d)) return "34" + d;
+    return d;
+  };
+
+  function render(s) {
+    const ag = s.agent && (s.agent.name || s.agent.agency) ? s.agent : null;
+    const color = ag && /^#[0-9a-f]{6}$/i.test(ag.color || "") ? ag.color : "#15803d";
+    document.documentElement.style.setProperty("--brand", color);
+    const title = s.title || s.dir || "Inmueble";
+    document.title = `${title} · ${ag ? ag.agency || ag.name : "Viviendia"}`;
+
+    document.getElementById("brand").innerHTML = ag
+      ? `${ag.logo && /^data:image\//.test(ag.logo) ? `<img class="logo" src="${esc(ag.logo)}" alt="">` : ""}
+         <div><div class="brand-name">${esc(ag.agency || ag.name)}</div><div class="brand-sub">${esc([ag.agency && ag.name ? ag.name : "", ag.web].filter(Boolean).join(" · "))}</div></div>`
+      : `${LOGO}<div><div class="brand-name">Viviendia</div><div class="brand-sub">Portal inmobiliario y datos catastrales</div></div>`;
+
+    const opTag = s.op === "alquiler" ? "En alquiler" : s.op === "info" ? "Ficha del inmueble" : "En venta";
+    const rc = String(s.rc || "");
+    const est = s.est && s.est.total ? `<div class="est">📊 <b>Valor estimado: ${eur(s.est.min)} – ${eur(s.est.max)}</b> (${fmt(s.est.pm2)} €/m²)<br><small>Estimación orientativa a partir de datos públicos. No es una tasación oficial.</small></div>` : "";
+    app.innerHTML = `
+      <section class="hero">
+        ${s.fach && rc ? `<img class="fach" src="${FACHADA}${encodeURIComponent(rc.slice(0, 14))}" alt="Fachada" onerror="this.remove()">` : ""}
+        <div class="in">
+          <span class="tag">${esc(opTag)}</span>
+          <h1>${esc(title)}</h1>
+          <div class="addr">${esc([s.title && s.dir && s.title !== s.dir ? s.dir : "", s.mun, s.prov].filter(Boolean).join(" · "))}</div>
+          ${s.price ? `<div class="price">${eur(s.price)}${s.op === "alquiler" ? " <small>/ mes</small>" : ""}</div>` : ""}
+          ${est}
+          ${s.note ? `<div class="note">${esc(s.note)}</div>` : ""}
+        </div>
+      </section>
+      ${section("Datos catastrales", [...(rc ? [["Referencia catastral", rc]] : []), ...(s.cat || [])], "Fuente: Dirección General del Catastro.")}
+      <section class="card"><h2>Ubicación</h2><div id="map"></div><div class="src">© IGN España</div></section>
+      ${section("Precios de la zona", s.market, "Fuentes: Ministerio de Vivienda (valor tasado y SERPAVI), INE. Valores orientativos.")}
+      ${section("Afecciones y terreno", s.af, "Fuentes: MITECO, IGN, CSN y otros organismos oficiales.")}
+      ${section("Urbanismo", s.urban, "Información orientativa. Confirmar con el ayuntamiento.")}
+      ${section("Servicios cercanos", s.walk, "Distancias en línea recta.")}
+      <div class="src" style="text-align:center;">Ficha creada el ${esc(new Date(s.t || Date.now()).toLocaleDateString("es-ES"))}</div>`;
+
+    if (window.L && Number.isFinite(s.lat) && Number.isFinite(s.lng)) {
+      const map = L.map("map", { scrollWheelZoom: false, zoomControl: true, attributionControl: false }).setView([s.lat, s.lng], 17);
+      L.tileLayer.wms("https://www.ign.es/wms-inspire/ign-base", { layers: "IGNBaseTodo", format: "image/jpeg", version: "1.3.0", maxZoom: 20 }).addTo(map);
+      L.circleMarker([s.lat, s.lng], { radius: 10, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1 }).addTo(map);
+    }
+
+    const btns = [];
+    const subject = encodeURIComponent(`Consulta: ${title}`);
+    const text = encodeURIComponent(`Hola, me interesa este inmueble: ${title}\n${location.href}`);
+    if (ag && ag.phone) {
+      btns.push(`<a class="wa" href="https://wa.me/${esc(waNumber(ag.phone))}?text=${text}" target="_blank" rel="noopener">WhatsApp</a>`);
+      btns.push(`<a href="tel:${esc(String(ag.phone).replace(/[^\d+]/g, ""))}">Llamar</a>`);
+    }
+    if (ag && ag.email) btns.push(`<a href="mailto:${esc(ag.email)}?subject=${subject}&body=${text}">Email</a>`);
+    if (!ag) btns.push(`<a class="main" href="./">Ver más en Viviendia</a>`);
+    document.getElementById("contactIn").innerHTML = btns.join("");
+    document.getElementById("contact").hidden = !btns.length;
+  }
+
+  load().then(render).catch((err) => {
+    document.getElementById("brand").innerHTML = `${LOGO}<div><div class="brand-name">Viviendia</div></div>`;
+    app.innerHTML = `<div class="msg">${String(err && err.message) === "not-found"
+      ? "Esta ficha no existe o ha sido borrada por quien la compartió."
+      : "No se ha podido abrir la ficha. Comprueba el enlace o vuelve a intentarlo."}<br><br><a href="./">Ir a Viviendia</a></div>`;
+  });
+})();
+</script>
+<script src="./icons.js"></script>
+</body>
+</html>

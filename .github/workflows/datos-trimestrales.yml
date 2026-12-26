@@ -1,0 +1,65 @@
+# Actualiza cada trimestre los datos oficiales de Viviendia (valor tasado, evolución, renta del INE
+# y páginas por municipio) y abre una pull request con los cambios para revisarlos antes de publicarlos.
+name: Datos trimestrales
+
+on:
+  schedule:
+    # Día 20 de marzo, junio, septiembre y diciembre: el Ministerio publica el valor tasado a mitad del último mes del trimestre
+    - cron: "17 5 20 3,6,9,12 *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: datos-trimestrales
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: pip install xlrd==2.0.1
+      - name: Descargar y regenerar los datos
+        run: bash tools/datos/actualizar.sh
+      - name: Comprobar el resultado
+        run: |
+          python3 - <<'PY'
+          import json
+          p = json.load(open("data/precios.json"))
+          assert len(p["prov"]) >= 50, "faltan provincias"
+          assert len(p["muni"]) >= 250, "faltan municipios"
+          g = json.load(open("data/precios_mapa.json"))
+          assert len(g["features"]) >= 8000, "faltan contornos"
+          print("OK", p["periodo"], len(p["muni"]), "municipios")
+          PY
+      - name: Abrir una pull request con los datos nuevos
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: datos/actualizacion-trimestral
+          delete-branch: true
+          commit-message: "Datos oficiales actualizados (trimestral)"
+          title: "Datos oficiales actualizados (trimestral)"
+          body: |
+            Actualización automática de los datos de Viviendia:
+            - Valor tasado de la vivienda por provincia y municipio (Ministerio de Vivienda) y su evolución
+            - Mapa de precios por municipio
+            - Renta media por municipio y por sección censal (INE)
+            - Páginas por municipio y `sitemap.xml`
+
+            Revisa los cambios y une la pull request para publicarlos.
+          add-paths: |
+            data/precios.json
+            data/renta.json
+            data/precios_hist.json
+            data/precios_mapa.json
+            data/renta_secc/**
+            zonas/**
+            sitemap.xml
